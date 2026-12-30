@@ -151,7 +151,7 @@ Most intermediate operations read nothing until a terminal operation starts. The
 | `sort`, `reverse` | fully, at the terminal operation | everything |
 | `unique`, `ncycles`, `repeat_func`, `round_robin`, `subslices`, `view` with negative bounds, `advance()` without n | **fully, as soon as they are called** | everything (`advance()`: nothing) |
 
-The last row matters for infinite streams: these calls never return, even if a `limit` follows. Some `itertools` functions, such as `product` and `combinations`, also read their whole input when called.
+The last row matters for infinite streams: these calls never return, even if a `limit` follows. If the source is a list or a tuple, `view`, `round_robin` and `subslices` don't need to read or copy it first. Some `itertools` functions, such as `product` and `combinations`, also read their whole input when called.
 
 Explicit argument checks, such as `count < 0`, belong in the stream method, not in the generator. A generator body runs only when it is read, so an error raised there would appear far from the wrong call. Wrong types are not checked separately, so some of them fail only then.
 
@@ -215,7 +215,7 @@ An entry of a mapping table names the module, the function, the file mode, the p
 
 Options reach three places: `f_open` goes to `open()`, `f_read` / `f_write` go to the parser or dumper, and other keyword arguments go to Pyrio's own handlers if they are listed in `extra_keys`.
 
-Invalid options raise `TypeError`, but Pyrio itself checks only a few of them:
+Unknown options usually raise `TypeError`, but Pyrio itself checks only a few of them:
 
 - Keyword arguments of `process` and `save`: the name must be in `extra_keys` of at least one format.
 - `f_write` for plain text, because no library is involved.
@@ -245,13 +245,13 @@ flowchart TB
 - Only strict formats are sniffed. YAML and CSV accept almost any text, and loading a wrong file as pickle is unsafe.
 - `f_read` belongs to a specific format, so sniffed formats do not receive it.
 - With `encoding`, `errors` or `newline` in `f_open`, TOML and XML are not sniffed, because they are read in binary mode.
-- A `UnicodeDecodeError` is raised at once. It means a wrong encoding, not a wrong format.
+- A `UnicodeDecodeError` is raised at once, even with `default_to_plain=True`. It means a wrong encoding or a binary file, which cannot be read as text either.
 
 ### Writing
 
 The extension of the target picks the format. If the target is the source file and its extension is plain or unknown, `save()` uses the format the file was read with.
 
-The stream becomes one object before it is written. For mapping formats `materialize` decides which: a dict by default, or a list, a tuple, a single raw element, or the result of a callable. TOML has no null, so `None` becomes `"N/A"` there unless a `null_handler` is given.
+The stream becomes one object before it is written. For mapping formats `materialize` decides which: a dict by default, or a list, a tuple, a single raw element, or the result of a callable. TOML has no null, so every `None` becomes `"N/A"` there, nested ones too. A `null_handler` replaces this default, and any `None` it leaves raises an error.
 
 `_atomic_write` then protects the target:
 
@@ -313,9 +313,9 @@ Check these before changing the code they concern.
 **Files**
 
 - **The whole file is loaded into memory.** There is no lazy reading.
-- **Saving replaces the file with a new one.** Permissions are kept, but the owner, group, ACLs and hard links are not.
-- **Appending to TOML is safe only for new tables.** A plain key becomes part of the last table in the file, and a table or key that already exists makes the file invalid.
+- **Saving replaces the file with a new one.** Permissions are kept, but ACLs and hard links are not, and the owner and group become those of the user who saves.
+- **Appending to TOML is safe only for new tables.** A plain key becomes part of the last table in the file, if there is one, and a table or key that already exists makes the file invalid.
 - **Saving an XML file in place renames its root element to `root`**, because reading keeps only the content of the root. Pass `save(xml_root="my-root")` to keep the name.
-- **`%` in INI values raises an error**, because `ConfigParser` uses it for interpolation. Pass `{"interpolation": None}` in `f_read` to read such files, and in `f_write` to save them.
+- **A single `%` in INI values, as in `100%`, raises an error**, because `ConfigParser` uses it for interpolation. Pass `{"interpolation": None}` in `f_read` to read such files, and in `f_write` to save them.
 - **Loading a pickle file can run code from it.** Open only trusted ones.
 - **Some options are ignored without an error:** keyword arguments of `process` and `save` that belong to another format (`xml_root` for JSON), `f_read` for plain text, and other `f_read` options for YAML when `parse_float` is given.

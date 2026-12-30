@@ -675,11 +675,16 @@ NB: if while updating the file something goes wrong, the original content will b
   <br>(pass <i>null_handler</i> function to replace null values)
 
 ```python
-FileStream("path/to/test.toml").save(null_handler=DictItem.replace_null("N/A"))
+FileStream("path/to/file.json").save(
+    "path/to/test.toml",
+    null_handler=DictItem.replace_null("Unknown", recursive=True),
+)
 ```
 
 NB: useful for writing <i>.toml</i> files which don't allow None values
-<br>(toml save() also applies this default when no <i>null_handler</i> is passed)
+<br>(toml save() replaces all None values with <i>"N/A"</i> when no <i>null_handler</i> is passed)
+<br><i>replace_null</i> replaces None elements and None values in DictItems and <i>(key, value)</i> pairs,
+<br>pass <i>recursive=True</i> to replace nested ones too, e.g. in rows of <i>.csv</i> files
 
 NB: <i>.yaml</i> files keep the order of the stream (pass <i>f_write={"sort_keys": True}</i> to sort by key),
 <br>and saving types unknown to <i>safe YAML</i> (e.g. <i>Decimal</i> or custom classes) raises an error

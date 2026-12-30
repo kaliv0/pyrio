@@ -78,7 +78,7 @@ MAPPING_WRITE_CONFIG = AliasDict(
             "callable": "dump",
             "write_mode": "wb",
             "supports_append": True,
-            "default_null_handler": DictItem.replace_null("N/A"),
+            "default_null_handler": DictItem.replace_null("N/A", recursive=True),
         },
         ".json": {
             "import_mod": "json",

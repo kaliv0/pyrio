@@ -1,4 +1,5 @@
 import json
+from collections import namedtuple
 
 import pytest
 
@@ -171,6 +172,7 @@ def test_dict_item_key_of_value_of():
         (DictItem("b", 0), DictItem("b", 0)),
         (DictItem("c", ""), DictItem("c", "")),
         (("a", None), ("a", "N/A")),
+        (None, "N/A"),
         (("b", 0), ("b", 0)),
         (("c", ""), ("c", "")),
     ],
@@ -179,6 +181,40 @@ def test_dict_item_replace_null(item, expected):
     assert DictItem.replace_null("N/A")(item) == expected
 
 
-@pytest.mark.parametrize("item", [{"a": None}, "foo", None])
+@pytest.mark.parametrize("item", [{"a": None}, ["a", None], "foo"])
 def test_dict_item_replace_null_keeps_other_types(item):
     assert DictItem.replace_null("N/A")(item) == item
+
+
+@pytest.mark.parametrize(
+    "item, expected",
+    [
+        (DictItem("a", None), DictItem("a", 0)),
+        (DictItem("a", {"b": None, "c": [1, None]}), DictItem("a", {"b": 0, "c": [1, 0]})),
+        (DictItem("a", {None, "b", (1, None)}), DictItem("a", {0, "b", (1, 0)})),
+        (DictItem("a", frozenset({None, "b"})), DictItem("a", frozenset({0, "b"}))),
+        (("a", {"b": None}), ("a", {"b": 0})),
+        ({"a": (None, "b")}, {"a": (0, "b")}),
+        (None, 0),
+        ("foo", "foo"),
+    ],
+)
+def test_dict_item_replace_null_recursive(item, expected):
+    assert DictItem.replace_null(0, recursive=True)(item) == expected
+
+
+@pytest.mark.parametrize(
+    "recursive, value, expected",
+    [(False, None, 0), (True, None, 0), (True, {"b": None}, {"b": 0})],
+)
+def test_dict_item_replace_null_keeps_namedtuple(recursive, value, expected):
+    Pair = namedtuple("Pair", "key value")
+    result = DictItem.replace_null(0, recursive=recursive)(Pair("a", value))
+    assert isinstance(result, Pair)
+    assert result == Pair("a", expected)
+
+
+def test_dict_item_replace_null_does_not_change_source():
+    source = {"b": None}
+    DictItem.replace_null(0, recursive=True)(DictItem("a", source))
+    assert source == {"b": None}

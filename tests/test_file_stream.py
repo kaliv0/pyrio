@@ -1415,6 +1415,33 @@ def test_save_toml_from_tuples(tmp_file_dir):
     assert FileStream(path).to_dict() == {"a": 1, "b": "N/A"}
 
 
+@pytest.mark.parametrize(
+    "null_handler, expected",
+    [
+        (None, {"a": "N/A", "b": {"c": "N/A", "d": [1, "N/A", {"e": "N/A"}]}}),
+        (
+            DictItem.replace_null("x", recursive=True),
+            {"a": "x", "b": {"c": "x", "d": [1, "x", {"e": "x"}]}},
+        ),
+    ],
+)
+def test_save_toml_nested_nulls(tmp_file_dir, null_handler, expected):
+    src = tmp_file_dir / "nested_nulls.json"
+    src.write_text('{"a": null, "b": {"c": null, "d": [1, null, {"e": null}]}}')
+    path = tmp_file_dir / "nested_nulls.toml"
+    FileStream(src).save(path, null_handler=null_handler)
+    assert FileStream(path).to_dict() == expected
+
+
+def test_save_toml_nested_null_left_by_handler_raises(tmp_file_dir):
+    src = tmp_file_dir / "nested_null.json"
+    src.write_text('{"b": {"c": null}}')
+    path = tmp_file_dir / "nested_null.toml"
+    with pytest.raises(TypeError, match="not TOML serializable"):
+        FileStream(src).save(path, null_handler=DictItem.replace_null("x"))
+    assert not path.exists()
+
+
 def test_save_toml_raw_dict(tmp_file_dir):
     src = tmp_file_dir / "rows.json"
     src.write_text('[{"a": 1}]')

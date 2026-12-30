@@ -260,7 +260,7 @@ Check these before changing the code they concern.
 - A class that adds operations is decorated with `@pre_call(handle_consumed)`.
 - Never write `yield` in a stream method, because that turns the method itself into a generator. Generator functions live in `StreamGenerator` or in private static methods. Generator expressions are fine.
 - Explicit argument checks belong in the stream method, not in the generator.
-- Inside a guarded method use `self._iterable`. For another stream, and in `__iter__`, use `.iterable`, or a closed stream is not detected.
+- Inside a guarded method use `self._iterable`. Read another stream by iterating over it, which checks that it is open and closes it at the end.
 - `__repr__` never reads from an iterator, because that would consume elements, and never raises on a closed stream.
 
 **Packages**
@@ -283,7 +283,6 @@ Check these before changing the code they concern.
 **Streams**
 
 - **A stream is not copied by its operations.** `a = s.map(f)` and `s` are the same object, so one stream cannot be split into two pipelines.
-- **Streams passed to `concat` are closed** when they are read. The one passed to `compare_with` is read, but stays open.
 - **`flatten` is recursive**, so very deep nesting can reach Python's recursion limit.
 
 **Files**

@@ -797,11 +797,15 @@ def test_compare_with_custom_key(Foo):
     assert Stream([fizz, buzz]).compare_with(Stream([buzz]), comparator) is False
 
 
-def test_compare_with_does_not_close_sized_peer():
+def test_compare_with_closes_other_stream():
     other = Stream([1, 2, 3])
     assert Stream([1, 2, 3]).compare_with(other)
-    assert other._is_consumed is False
-    assert other.map(lambda x: x * 10).to_list() == [10, 20, 30]
+    assert other._is_consumed
+
+    # stops at the first difference
+    other = Stream([1, 2, 3])
+    assert Stream([5, 2, 3]).compare_with(other) is False
+    assert other._is_consumed
 
 
 def test_compare_with_consumed_stream():

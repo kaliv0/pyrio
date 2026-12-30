@@ -62,7 +62,8 @@ Stream([3, 1, 2]).max().or_else(0)
 
 - Supported: json, toml, yaml, xml, ini, pickle, csv, tsv and plain text.
 - Prefer `FileStream.process(path, **options)`, with options such as `f_open`, `f_read` and `format`. `FileStream(path)` is a shortcut for `process(path)`: it reads the file the same way, but takes no options.
-- With both, a file that cannot be parsed may come back as text lines instead of an error. Only `process(path, format="json")` raises the error.
+- With both, a file with a known extension raises if it cannot be parsed. Only `process(path, default_to_plain=True)` reads it as text lines instead.
+- Files with an unknown extension are tried as json, toml and xml, then read as text lines.
 - `save()` without a path overwrites the source file.
 - `materialize` controls what is saved. The default is a dict, so a stream of plain elements needs `materialize="list"`.
 - Never load a pickle file from an untrusted source.

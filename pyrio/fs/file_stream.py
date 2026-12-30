@@ -135,6 +135,8 @@ PLAIN_FORMATS = {
     ".properties",
 }
 
+KNOWN_FORMATS = {*DSV_CONFIG, *MAPPING_READ_CONFIG, *PLAIN_FORMATS}
+
 SNIFF_FORMATS = (
     # NB: we skip sniffing for:
     # - pickle (wrong bytes can do "bad things")
@@ -146,9 +148,14 @@ SNIFF_FORMATS = (
     ".xml",
 )
 
+
+def _collect_extra_keys(config):
+    return set(chain.from_iterable(cfg.get("extra_keys", ()) for cfg in config.values()))
+
+
 # keyword arguments accepted by process() and save()
-READ_OPTIONS = set(chain.from_iterable(cfg.get("extra_keys", ()) for cfg in MAPPING_READ_CONFIG.values()))
-WRITE_OPTIONS = set(chain.from_iterable(cfg.get("extra_keys", ()) for cfg in MAPPING_WRITE_CONFIG.values()))
+READ_OPTIONS = _collect_extra_keys(MAPPING_READ_CONFIG)
+WRITE_OPTIONS = _collect_extra_keys(MAPPING_WRITE_CONFIG)
 
 TEXT_OPTIONS = ("encoding", "errors", "newline")
 PLAIN_WRITE_OPTIONS = ("delimiter", "header", "footer")
@@ -179,11 +186,10 @@ class FileStream(BaseStream):
     def process(cls, file_path, *, f_open=None, f_read=None, format=None, default_to_plain=False, **kwargs):
         """Creates Stream from a file with advanced reading options.
 
-        'format' forces a file reader (bare or dotted, e.g. 'json' / '.json'),
-        on failure raises (unless default_to_plain=True).
+        'format' forces a file reader (bare or dotted, e.g. 'json' / '.json').
 
-        'default_to_plain' skips format 'sniffing' when 'format' param is unset,
-        allows plain fallback when 'format' is set
+        If the file cannot be parsed with the reader for its format or extension, an error is raised.
+        'default_to_plain' reads it as plain text instead, and skips 'sniffing' of unknown extensions.
         """
         cls._check_options(kwargs, READ_OPTIONS, OPTIONS_HINT.format(param="f_read"))
         return cls.__new__(cls, file_path, f_open, f_read, format, default_to_plain, **kwargs)
@@ -195,25 +201,23 @@ class FileStream(BaseStream):
         f_open = f_open or {}
         f_read = f_read or {}
 
-        forced_format = format is not None
-        suffix = cls._normalize_format(format) if forced_format else path.suffix.lower()
+        suffix = path.suffix.lower() if format is None else cls._normalize_format(format)
+        is_known = suffix in KNOWN_FORMATS
         formats = [suffix]
-        if not (forced_format or default_to_plain):
+        if not (is_known or default_to_plain):
             # toml and xml are read in binary mode, which doesn't accept text options
-            sniff_formats = (".json",) if any(opt in f_open for opt in TEXT_OPTIONS) else SNIFF_FORMATS
-            # keep SNIFF_FORMATS order
-            formats += [fmt for fmt in sniff_formats if fmt != suffix]
+            formats += (".json",) if any(opt in f_open for opt in TEXT_OPTIONS) else SNIFF_FORMATS
 
         for i, fmt in enumerate(formats):
             # NB: caller f_read is format-specific - subsequent sniff candidates get empty config
             data, err = cls._read_file(path, fmt, f_open, f_read if i == 0 else {}, **kwargs)
             if err is None:
-                if suffix not in MAPPING_READ_CONFIG and not data and fmt == ".toml":
+                if not is_known and not data and fmt == ".toml":
                     continue  # don't treat blank and comment-only text as valid TOML
                 return data, fmt
             if isinstance(err, UnicodeDecodeError):
                 raise err
-            if forced_format and not default_to_plain:
+            if is_known and not default_to_plain:
                 raise err
 
         data, err = cls._read_plain(path, f_open)
@@ -229,7 +233,7 @@ class FileStream(BaseStream):
         if not name.startswith("."):
             name = f".{name}"
 
-        if name not in chain(DSV_CONFIG, MAPPING_READ_CONFIG, PLAIN_FORMATS):
+        if name not in KNOWN_FORMATS:
             raise UnsupportedFormatError(f"Unsupported format: {fmt!r}")
         return name
 

@@ -1,6 +1,6 @@
 import configparser
 
-ConfigParserError = configparser.ParsingError
+ConfigParserError = configparser.Error
 
 
 def load(

@@ -78,7 +78,7 @@ flowchart LR
 ### Reading a file
 
 1. `FileStream.process(path, **options)`, or `FileStream(path)` without options, checks the path, picks a reader by file extension, and parses the **whole file** into memory.
-2. If parsing fails, it tries other formats, then plain text (see [Choosing a format](#choosing-a-format)).
+2. If parsing fails, it raises the parser's error. Files with an unknown extension are tried as other formats, then read as plain text (see [Choosing a format](#choosing-a-format)).
 3. The result becomes the iterable of an ordinary stream.
 
 ### Saving a file
@@ -199,7 +199,7 @@ There are two ways to open a file:
 | `FileStream.process(path, **options)` | `f_open`, `f_read`, `format`, `default_to_plain`, and format-specific ones such as `include_root` | preferred |
 | `FileStream(path)` | none, passing any raises `TypeError` | shortcut for `process(path)` |
 
-Without options both do the same, including the fallback to plain text for a broken file. Only `process` can turn that off, with `format`.
+Without options both do the same. Both raise if a file with a known extension cannot be parsed. Only `process` can read it as plain text instead, with `default_to_plain=True`.
 
 The file is loaded in `__new__`, which `process` calls directly. `__init__` is empty and only gives the constructor its simple signature.
 
@@ -229,18 +229,21 @@ Invalid options raise `TypeError`, but Pyrio itself checks only a few of them:
 flowchart TB
     start["Path"] --> forced{"format= given?"}
     forced -->|yes| one["Try that format"]
-    forced -->|no| ext["Try the file extension"]
+    forced -->|no| ext{"Known extension?"}
+    ext -->|yes| one
     one -->|"fails"| dflt{"default_to_plain?"}
     dflt -->|no| err["Raise the parse error"]
     dflt -->|yes| plain["Read as plain text"]
-    ext -->|"fails or unknown"| skip{"default_to_plain?"}
+    ext -->|no| skip{"default_to_plain?"}
     skip -->|yes| plain
     skip -->|no| sniff["Sniff: json, toml, xml"]
     sniff -->|"all fail"| plain
 ```
 
+- A known extension is always trusted, so JSON inside `x.toml` raises. Use `format="json"` for such files.
+- Empty files follow the rules of their format: valid for TOML, YAML, INI and CSV, an error for JSON, XML and pickle.
 - Only strict formats are sniffed. YAML and CSV accept almost any text, and loading a wrong file as pickle is unsafe.
-- `f_read` belongs to the first format, so sniffed formats do not receive it.
+- `f_read` belongs to a specific format, so sniffed formats do not receive it.
 - With `encoding`, `errors` or `newline` in `f_open`, TOML and XML are not sniffed, because they are read in binary mode.
 - A `UnicodeDecodeError` is raised at once. It means a wrong encoding, not a wrong format.
 
@@ -313,5 +316,4 @@ Check these before changing the code they concern.
 - **Saving replaces the file with a new one.** Permissions are kept, but the owner, group, ACLs and hard links are not.
 - **Appending to TOML is safe only for new tables.** A plain key becomes part of the last table in the file, and a table or key that already exists makes the file invalid.
 - **Loading a pickle file can run code from it.** Open only trusted ones.
-- **A broken file does not raise by default.** `FileStream(path)` and `process(path)` return malformed JSON as lines of text. Use `process(path, format="json")` to get the error.
 - **Some options are ignored without an error:** keyword arguments of `process` and `save` that belong to another format (`xml_root` for JSON), `f_read` for plain text, and other `f_read` options for YAML when `parse_float` is given.

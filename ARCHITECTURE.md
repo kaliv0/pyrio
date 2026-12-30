@@ -99,7 +99,7 @@ flowchart LR
 | `pyrio.fs` | `FileStream` and the format tables | `streams`, `decorators`, `utils`, `exceptions`, `io` |
 | `pyrio.io` | `load` / `dump` for INI and XML, `load` for YAML | none |
 
-Imports go down this list of layers: `fs` → `streams` → `iterators` → `decorators` → `utils` → `exceptions`. Three places need a class from a higher layer, and import it inside the function to avoid a cycle: `handle_consumed` (`BaseStream`), `DictItem.entries` and `Optional.to_stream` (`Stream`).
+Imports go down this list of layers: `fs` → `streams` → `iterators` → `decorators` → `utils` → `exceptions`. Two places need a class from a higher layer, and import it inside the function to avoid a cycle: `DictItem.entries` and `Optional.to_stream` (both `Stream`).
 
 `import pyrio` does not load `pyrio.fs`. Without the extra, importing `pyrio.fs` raises an error that names the missing `pyrio[fs]`.
 

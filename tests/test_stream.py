@@ -371,6 +371,26 @@ def test_flatten_strings():
     assert Stream([["abc"], "x", "y", "z"]).flatten().to_list() == ["abc", "x", "y", "z"]
 
 
+@pytest.mark.parametrize(
+    "max_depth, expected",
+    [
+        (0, [1, [2, [3, [4]]]]),
+        (1, [1, 2, [3, [4]]]),
+        (2, [1, 2, 3, [4]]),
+        (10, [1, 2, 3, 4]),
+        (None, [1, 2, 3, 4]),
+    ],
+)
+def test_flatten_max_depth(max_depth, expected):
+    assert Stream([1, [2, [3, [4]]]]).flatten(max_depth).to_list() == expected
+
+
+def test_flatten_negative_max_depth():
+    with pytest.raises(ValueError) as e:
+        Stream([[1]]).flatten(max_depth=-1)
+    assert str(e.value) == "Flatten depth cannot be negative"
+
+
 # ### ###
 def test_distinct():
     assert Stream([1, 1, 2, 2, 2, 3]).distinct().to_list() == [1, 2, 3]

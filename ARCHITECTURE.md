@@ -283,7 +283,7 @@ Check these before changing the code they concern.
 **Streams**
 
 - **A stream is not copied by its operations.** `a = s.map(f)` and `s` are the same object, so one stream cannot be split into two pipelines.
-- **`flatten` is recursive**, so very deep nesting can reach Python's recursion limit.
+- **`flatten` is recursive**, so very deep nesting can reach Python's recursion limit if `max_depth` is not specified.
 
 **Files**
 

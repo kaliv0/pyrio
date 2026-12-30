@@ -110,10 +110,16 @@ Stream([[1, 2], [3, 4], [5]]).flat_map(lambda x: Stream(x)).to_list()
 ```
 
 - flatten
+  <br>(flattens all nested levels, or only the first <i>max_depth</i> ones if provided)
 
 ```python
 Stream([[1, 2], [3, 4], [5]]).flatten().to_list()
 # [1, 2, 3, 4, 5]
+```
+
+```python
+Stream([1, [2, [3, [4]]]]).flatten(max_depth=1).to_list()
+# [1, 2, [3, [4]]]
 ```
 
 - reduce

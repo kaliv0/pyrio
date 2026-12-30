@@ -7,7 +7,7 @@ from pyrio.exceptions import IllegalStateError, NoneTypeError, UnsupportedTypeEr
 from pyrio.iterators import StreamGenerator
 from pyrio.utils import DictItem, Optional
 
-NEGATIVE_COUNT = "{name} count cannot be negative"
+NEGATIVE_VALUE = "{name} cannot be negative"
 INVALID_NON_NUMBER_ELEMENTS = "Cannot apply '{op}()' on non-number elements"
 
 
@@ -70,9 +70,11 @@ class BaseStream:
         self._iterable = StreamGenerator.flat_map(self._iterable, mapper)
         return self
 
-    def flatten(self):
-        """Converts a Stream of multidimensional collection into a one-dimensional"""
-        self._iterable = StreamGenerator.flatten(self._iterable)
+    def flatten(self, max_depth=None):
+        """Converts a Stream of multidimensional collection into a one-dimensional, or removes up to max_depth levels"""
+        if max_depth is not None and max_depth < 0:
+            raise ValueError(NEGATIVE_VALUE.format(name="Flatten depth"))
+        self._iterable = StreamGenerator.flatten(self._iterable, max_depth)
         return self
 
     def peek(self, operation):
@@ -122,28 +124,28 @@ class BaseStream:
     def skip(self, count):
         """Discards the first n elements of the stream and returns a new stream with the remaining ones"""
         if count < 0:
-            raise ValueError(NEGATIVE_COUNT.format(name="Skip"))
+            raise ValueError(NEGATIVE_VALUE.format(name="Skip count"))
         self._iterable = StreamGenerator.skip(self._iterable, count)
         return self
 
     def limit(self, count):
         """Returns a stream with the first n elements, or fewer if the underlying iterator ends sooner"""
         if count < 0:
-            raise ValueError(NEGATIVE_COUNT.format(name="Limit"))
+            raise ValueError(NEGATIVE_VALUE.format(name="Limit count"))
         self._iterable = StreamGenerator.limit(self._iterable, count)
         return self
 
     def head(self, count):
         """Alias for 'limit'"""
         if count < 0:
-            raise ValueError(NEGATIVE_COUNT.format(name="Head"))
+            raise ValueError(NEGATIVE_VALUE.format(name="Head count"))
         self._iterable = StreamGenerator.limit(self._iterable, count)
         return self
 
     def tail(self, count):
         """Returns a stream with the last n elements, or fewer if the underlying iterator ends sooner"""
         if count < 0:
-            raise ValueError(NEGATIVE_COUNT.format(name="Tail"))
+            raise ValueError(NEGATIVE_VALUE.format(name="Tail count"))
         self._iterable = StreamGenerator.tail(self._iterable, count)
         return self
 

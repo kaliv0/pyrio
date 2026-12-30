@@ -275,7 +275,7 @@ class FileStream(BaseStream):
 
         try:
             return cls._load_data(path, f_open, _mapping_loader), None
-        except (parse_err, UnicodeDecodeError) as err:
+        except (parse_err, EOFError, UnicodeDecodeError) as err:  # empty pickle raises EOFError
             return None, err
 
     @classmethod

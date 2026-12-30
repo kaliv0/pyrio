@@ -69,11 +69,12 @@ def test_dict_item_eq(json_dict, nested_json):
     assert DictItem(key="data", value=json_dict) != DictItem(key="data", value=json.loads(nested_json))
 
 
-def test_dict_item_eq_raises(json_dict):
-    nums = [1, 2, 3]
-    with pytest.raises(TypeError) as e:
-        DictItem(key="data", value=json_dict) == nums  # noqa
-    assert str(e.value) == f"{nums} is not a DictItem"
+@pytest.mark.parametrize("other", [1, None, ("a", 1), {"a": 1}])
+def test_dict_item_not_equal_to_other_types(other):
+    item = DictItem("a", 1)
+    assert item != other
+    assert other != item
+    assert item in [other, item]
 
 
 @pytest.mark.parametrize("value", ["John", 42, (1, 2, 3), None])

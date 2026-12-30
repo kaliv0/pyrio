@@ -139,7 +139,7 @@ class Optional:
 
     def __eq__(self, other):
         if not isinstance(other, Optional):
-            raise TypeError(f"{other} is not an Optional")
+            return NotImplemented
         return self._element == other._element
 
     def __hash__(self):

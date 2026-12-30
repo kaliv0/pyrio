@@ -81,7 +81,7 @@ class DictItem:
 
     def __eq__(self, other):
         if not isinstance(other, DictItem):
-            raise TypeError(f"{other} is not a DictItem")
+            return NotImplemented
         return self._key == other._key and self._value == other._value  # noqa
 
     def __hash__(self):

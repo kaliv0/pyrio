@@ -1271,6 +1271,13 @@ def test_update_plain_keeps_line_breaks(tmp_file_dir, content):
     assert path.read_text() == content
 
 
+def test_save_plain_custom_delimiter(tmp_file_dir):
+    path = tmp_file_dir / "delimiter.txt"
+    path.write_text("a\nb\nc\n")
+    FileStream(path).map(str.strip).save(f_write={"delimiter": " | "})
+    assert path.read_text() == "a | b | c"
+
+
 @pytest.mark.parametrize("explicit_path", [False, True])
 def test_update_unknown_extension_keeps_format(tmp_file_dir, explicit_path):
     path = tmp_file_dir / "data.foo"
@@ -1478,6 +1485,14 @@ def test_pickle_inplace_null_and_protocol(tmp_file_dir):
         f_write={"protocol": pickle.HIGHEST_PROTOCOL},
     )
     assert FileStream(path).to_dict() == {"a": 1, "b": "N/A"}
+
+
+def test_pickle_empty_file(tmp_file_dir):
+    src = tmp_file_dir / "empty.pickle"
+    src.write_bytes(b"")
+    with pytest.raises(EOFError):
+        FileStream(src)
+    assert FileStream.process(src, default_to_plain=True).to_list() == []
 
 
 def test_pickle_malformed(tmp_file_dir):

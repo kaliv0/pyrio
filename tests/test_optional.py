@@ -183,9 +183,11 @@ def test_eq():
     assert Optional.empty() == Optional.empty()
     assert Optional.of(2) != Optional.empty()
 
-    with pytest.raises(TypeError) as e:
-        Optional.of(2) == 2
-    assert str(e.value) == "2 is not an Optional"
+
+@pytest.mark.parametrize("other", [2, None])
+def test_optional_not_equal_to_other_types(other):
+    assert Optional.of(2) != other
+    assert Optional.empty() != other
 
 
 def test_hash():

@@ -315,5 +315,7 @@ Check these before changing the code they concern.
 - **The whole file is loaded into memory.** There is no lazy reading.
 - **Saving replaces the file with a new one.** Permissions are kept, but the owner, group, ACLs and hard links are not.
 - **Appending to TOML is safe only for new tables.** A plain key becomes part of the last table in the file, and a table or key that already exists makes the file invalid.
+- **Saving an XML file in place renames its root element to `root`**, because reading keeps only the content of the root. Pass `save(xml_root="my-root")` to keep the name.
+- **`%` in INI values raises an error**, because `ConfigParser` uses it for interpolation. Pass `{"interpolation": None}` in `f_read` to read such files, and in `f_write` to save them.
 - **Loading a pickle file can run code from it.** Open only trusted ones.
 - **Some options are ignored without an error:** keyword arguments of `process` and `save` that belong to another format (`xml_root` for JSON), `f_read` for plain text, and other `f_read` options for YAML when `parse_float` is given.

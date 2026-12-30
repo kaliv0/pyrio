@@ -680,6 +680,9 @@ FileStream("path/to/test.toml").save(null_handler=DictItem.replace_null("N/A"))
 NB: useful for writing <i>.toml</i> files which don't allow None values
 <br>(toml save() also applies this default when no <i>null_handler</i> is passed)
 
+NB: <i>.yaml</i> files keep the order of the stream (pass <i>f_write={"sort_keys": True}</i> to sort by key),
+<br>and saving types unknown to <i>safe YAML</i> (e.g. <i>Decimal</i> or custom classes) raises an error
+
 - passing advanced <i>file open</i> and <i>write</i> options
   <br>similarly to the <i>process</i> method you could provide
   - <i>f_open</i> (for the underlying <i>open</i> function)

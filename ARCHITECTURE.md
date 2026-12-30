@@ -97,7 +97,7 @@ flowchart LR
 | `pyrio.utils` | `Optional` and `DictItem` | `exceptions` |
 | `pyrio.exceptions` | Exception types | none |
 | `pyrio.fs` | `FileStream` and the format tables | `streams`, `decorators`, `utils`, `exceptions`, `io` |
-| `pyrio.io` | `load` / `dump` for INI and XML, `load` for YAML | none |
+| `pyrio.io` | `load` / `dump` for INI, XML and YAML | none |
 
 Imports go down this list of layers: `fs` → `streams` → `iterators` → `decorators` → `utils` → `exceptions`. Two places need a class from a higher layer, and import it inside the function to avoid a cycle: `DictItem.entries` and `Optional.to_stream` (both `Stream`).
 
@@ -215,7 +215,13 @@ An entry of a mapping table names the module, the function, the file mode, the p
 
 Options reach three places: `f_open` goes to `open()`, `f_read` / `f_write` go to the parser or dumper, and other keyword arguments go to Pyrio's own handlers if they are listed in `extra_keys`.
 
-`pyrio.io` has a handler only where the library alone does not fit: INI (nested sections, lists), XML (root element) and YAML (`parse_float`).
+Invalid options raise `TypeError`, but Pyrio itself checks only a few of them:
+
+- Keyword arguments of `process` and `save`: the name must be in `extra_keys` of at least one format.
+- `f_write` for plain text, because no library is involved.
+- `f_open`, `f_read` and `f_write` are otherwise passed on as they are, and `open()` or the underlying library (e.g. `json`) validates them, if it makes such a check.
+
+`pyrio.io` has a handler only where the library alone does not fit: INI (nested sections, lists), XML (root element) and YAML (`parse_float`, safe output that keeps the order of keys).
 
 ### Choosing a format
 
@@ -235,6 +241,7 @@ flowchart TB
 
 - Only strict formats are sniffed. YAML and CSV accept almost any text, and loading a wrong file as pickle is unsafe.
 - `f_read` belongs to the first format, so sniffed formats do not receive it.
+- With `encoding`, `errors` or `newline` in `f_open`, TOML and XML are not sniffed, because they are read in binary mode.
 - A `UnicodeDecodeError` is raised at once. It means a wrong encoding, not a wrong format.
 
 ### Writing
@@ -307,4 +314,4 @@ Check these before changing the code they concern.
 - **Appending to TOML is safe only for new tables.** A plain key becomes part of the last table in the file, and a table or key that already exists makes the file invalid.
 - **Loading a pickle file can run code from it.** Open only trusted ones.
 - **A broken file does not raise by default.** `FileStream(path)` and `process(path)` return malformed JSON as lines of text. Use `process(path, format="json")` to get the error.
-- **Unknown keyword arguments of `process` and `save` are ignored** when the format does not list them.
+- **Some options are ignored without an error:** keyword arguments of `process` and `save` that belong to another format (`xml_root` for JSON), `f_read` for plain text, and other `f_read` options for YAML when `parse_float` is given.

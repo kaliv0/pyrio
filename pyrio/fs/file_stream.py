@@ -87,7 +87,7 @@ MAPPING_WRITE_CONFIG = AliasDict(
             "supports_append": False,
         },
         ".yaml": {
-            "import_mod": "yaml",
+            "import_mod": "pyrio.io.yaml_handler",
             "callable": "dump",
             "write_mode": "w",
             "supports_append": True,
@@ -146,6 +146,15 @@ SNIFF_FORMATS = (
     ".xml",
 )
 
+# keyword arguments accepted by process() and save()
+READ_OPTIONS = set(chain.from_iterable(cfg.get("extra_keys", ()) for cfg in MAPPING_READ_CONFIG.values()))
+WRITE_OPTIONS = set(chain.from_iterable(cfg.get("extra_keys", ()) for cfg in MAPPING_WRITE_CONFIG.values()))
+
+TEXT_OPTIONS = ("encoding", "errors", "newline")
+PLAIN_WRITE_OPTIONS = ("delimiter", "header", "footer")
+
+OPTIONS_HINT = "use '{param}' for options of the underlying library"
+
 
 @pre_call(handle_consumed)
 class FileStream(BaseStream):
@@ -176,6 +185,7 @@ class FileStream(BaseStream):
         'default_to_plain' skips format 'sniffing' when 'format' param is unset,
         allows plain fallback when 'format' is set
         """
+        cls._check_options(kwargs, READ_OPTIONS, OPTIONS_HINT.format(param="f_read"))
         return cls.__new__(cls, file_path, f_open, f_read, format, default_to_plain, **kwargs)
 
     # ### reading from file ###
@@ -189,8 +199,10 @@ class FileStream(BaseStream):
         suffix = cls._normalize_format(format) if forced_format else path.suffix.lower()
         formats = [suffix]
         if not (forced_format or default_to_plain):
+            # toml and xml are read in binary mode, which doesn't accept text options
+            sniff_formats = (".json",) if any(opt in f_open for opt in TEXT_OPTIONS) else SNIFF_FORMATS
             # keep SNIFF_FORMATS order
-            formats += [fmt for fmt in SNIFF_FORMATS if fmt != suffix]
+            formats += [fmt for fmt in sniff_formats if fmt != suffix]
 
         for i, fmt in enumerate(formats):
             # NB: caller f_read is format-specific - subsequent sniff candidates get empty config
@@ -292,6 +304,7 @@ class FileStream(BaseStream):
         One of: 'dict' (default), 'list', 'tuple', 'raw' (exactly one element),
         or a callable receiving this stream and returning the payload.
         """
+        self._check_options(kwargs, WRITE_OPTIONS, OPTIONS_HINT.format(param="f_write"))
         path = self._prepare_file_path(file_path)
 
         f_open = f_open or {}
@@ -309,14 +322,14 @@ class FileStream(BaseStream):
                 path, suffix, f_open, f_write, null_handler, materialize=materialize, **kwargs
             )
         else:
-            self._write_plain(path, f_open, f_write)
+            self._write_plain(path, f_open, f_write, null_handler)
 
     def _write_dsv(self, path, suffix, f_open, f_write, null_handler=None):
         if null_handler:
             self.map(null_handler)
         output = self.map(self._row_as_dict).to_tuple()
 
-        f_open = {"mode": "w", **f_open}
+        f_open = {"mode": "w", "newline": "", **f_open}
         f_write = {
             "delimiter": DSV_CONFIG[suffix]["delimiter"],
             "fieldnames": output[0].keys() if output else (),
@@ -367,7 +380,10 @@ class FileStream(BaseStream):
             f"Unsupported materialize={materialize!r}; expected 'dict', 'list', 'tuple', 'raw', or callable"
         )
 
-    def _write_plain(self, path, f_open, f_write):
+    def _write_plain(self, path, f_open, f_write, null_handler=None):
+        self._check_options(f_write, PLAIN_WRITE_OPTIONS, f"plain text accepts {PLAIN_WRITE_OPTIONS}")
+        if null_handler:
+            self.map(null_handler)
         f_open = {"mode": "w", **f_open}
 
         if "delimiter" in f_write:
@@ -384,6 +400,11 @@ class FileStream(BaseStream):
             f.write(output)
 
     # ### helpers ###
+    @staticmethod
+    def _check_options(options, allowed, hint):
+        if unknown := [key for key in options if key not in allowed]:
+            raise TypeError(f"Unknown options: {unknown}, {hint}")
+
     @staticmethod
     def _get_file_path(file_path, read_mode=True):
         path = Path(file_path)

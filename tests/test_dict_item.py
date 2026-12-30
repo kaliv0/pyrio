@@ -163,8 +163,21 @@ def test_dict_item_key_of_value_of():
     assert DictItem.value_of(item) == 1
 
 
-def test_dict_item_replace_null():
-    handler = DictItem.replace_null("N/A")
-    assert handler(DictItem("a", None)) == DictItem("a", "N/A")
-    assert handler(DictItem("b", 0)) == DictItem("b", 0)
-    assert handler(DictItem("c", "")) == DictItem("c", "")
+@pytest.mark.parametrize(
+    "item, expected",
+    [
+        (DictItem("a", None), DictItem("a", "N/A")),
+        (DictItem("b", 0), DictItem("b", 0)),
+        (DictItem("c", ""), DictItem("c", "")),
+        (("a", None), ("a", "N/A")),
+        (("b", 0), ("b", 0)),
+        (("c", ""), ("c", "")),
+    ],
+)
+def test_dict_item_replace_null(item, expected):
+    assert DictItem.replace_null("N/A")(item) == expected
+
+
+@pytest.mark.parametrize("item", [{"a": None}, "foo", None])
+def test_dict_item_replace_null_keeps_other_types(item):
+    assert DictItem.replace_null("N/A")(item) == item

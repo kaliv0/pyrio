@@ -40,8 +40,17 @@ class DictItem:
 
     @staticmethod
     def replace_null(default):
-        """Return a handler that replaces None values with given default."""
-        return lambda item: item.with_value(default) if item._value is None else item
+        """Return a handler that replaces None values in DictItems and (key, value) pairs with given default."""
+
+        def handler(item):
+            match item:
+                case DictItem(_value=None):
+                    return item.with_value(default)
+                case (key, None):
+                    return key, default
+            return item
+
+        return handler
 
     def entries(self):
         """

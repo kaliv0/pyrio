@@ -1299,6 +1299,98 @@ def test_save_follows_symlink(tmp_file_dir):
     assert target.read_text() == '{"a": 1, "b": 2}'
 
 
+def test_yaml_tuple_round_trip(tmp_file_dir):
+    path = tmp_file_dir / "tuple.yaml"
+    FileStream(_build_input_path("flat", "foo", ".json")).map(lambda x: x.key).save(path, materialize="tuple")
+    assert FileStream(path).to_list() == ["abc", "qwerty"]
+
+
+def test_yaml_unsupported_type_raises(tmp_file_dir):
+    path = tmp_file_dir / "decimal.yaml"
+    path.write_text("a: 1.5\n")
+    with pytest.raises(yaml.YAMLError):
+        FileStream.process(path, f_read={"parse_float": Decimal}).save()
+    assert path.read_text() == "a: 1.5\n"
+
+
+@pytest.mark.parametrize("f_write, expected", [({}, "b: 1\na: 2\n"), ({"sort_keys": True}, "a: 2\nb: 1\n")])
+def test_yaml_key_order(tmp_file_dir, f_write, expected):
+    path = tmp_file_dir / "order.yaml"
+    path.write_text("b: 1\na: 2\n")
+    FileStream(path).save(f_write=f_write)
+    assert path.read_text() == expected
+
+
+@pytest.mark.parametrize("suffix", [".foo", ".json"])
+@pytest.mark.parametrize("f_open", [{"encoding": "utf-8"}, {"errors": "strict"}, {"newline": ""}])
+def test_text_options_fall_back_to_plain(tmp_file_dir, suffix, f_open):
+    path = tmp_file_dir / f"notes{suffix}"
+    path.write_text("some text\n")
+    assert FileStream.process(path, f_open=f_open).to_list() == ["some text\n"]
+
+
+def test_text_options_still_sniff_json(tmp_file_dir):
+    path = tmp_file_dir / "data.foo"
+    path.write_text('{"a": 1}')
+    assert FileStream.process(path, f_open={"encoding": "utf-8"}).to_dict() == {"a": 1}
+
+
+def test_read_xml_text_only_root(tmp_file_dir):
+    path = tmp_file_dir / "text.xml"
+    path.write_text("<a>hey</a>")
+    assert FileStream(path).to_list() == ["hey"]
+
+
+def test_plain_null_handler(tmp_file_dir):
+    path = tmp_file_dir / "nulls.txt"
+    FileStream(_build_input_path("flat", "foo", ".json")).map(lambda x: None).save(
+        path, null_handler=lambda x: "N/A" if x is None else x
+    )
+    assert path.read_text() == "N/A\nN/A"
+
+
+def test_save_toml_from_tuples(tmp_file_dir):
+    src = tmp_file_dir / "nulls.json"
+    src.write_text('{"a": 1, "b": null}')
+    path = tmp_file_dir / "tuples.toml"
+    FileStream(src).map(lambda x: (x.key, x.value)).save(path)
+    assert FileStream(path).to_dict() == {"a": 1, "b": "N/A"}
+
+
+def test_save_toml_raw_dict(tmp_file_dir):
+    src = tmp_file_dir / "rows.json"
+    src.write_text('[{"a": 1}]')
+    path = tmp_file_dir / "raw.toml"
+    FileStream(src).save(path, materialize="raw")
+    assert FileStream(path).to_dict() == {"a": 1}
+
+
+def test_process_unknown_option_raises():
+    with pytest.raises(TypeError, match=r"Unknown options: \['parse_float'\], use 'f_read'"):
+        FileStream.process(_build_input_path("flat", "foo", ".json"), parse_float=Decimal)
+
+
+def test_save_unknown_option_raises(tmp_file_dir):
+    path = tmp_file_dir / "unknown_option.xml"
+    with pytest.raises(TypeError, match=r"Unknown options: \['xmlroot'\], use 'f_write'"):
+        FileStream(_build_input_path("flat", "foo", ".json")).save(path, xmlroot="my-root")
+    assert not path.exists()
+
+
+def test_options_of_other_formats_are_ignored(tmp_file_dir):
+    path = tmp_file_dir / "other_options.json"
+    src = _build_input_path("flat", "foo", ".json")
+    FileStream.process(src, include_root=True).save(path, xml_root="my-root")
+    assert FileStream(path).to_dict() == FileStream(src).to_dict()
+
+
+def test_save_plain_unknown_f_write_option_raises(tmp_file_dir):
+    path = tmp_file_dir / "unknown_option.txt"
+    with pytest.raises(TypeError, match=r"Unknown options: \['delimeter'\], plain text accepts"):
+        FileStream(_build_input_path("plain", "plain", ".txt")).save(path, f_write={"delimeter": " | "})
+    assert not path.exists()
+
+
 def test_pickle_dict_round_trip(tmp_file_dir):
     src = tmp_file_dir / "dict.pickle"
     data = {"abc": "xyz", "qwerty": 42}

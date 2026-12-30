@@ -15,3 +15,7 @@ def load(file_handler, **kwargs):
         lambda loader, node: parse_float(loader.construct_scalar(node)),
     )
     return yaml.load(file_handler, Loader=Loader)
+
+
+def dump(data, file_handler, **kwargs):
+    yaml.dump(data, file_handler, **{"Dumper": yaml.SafeDumper, "sort_keys": False, **kwargs})

@@ -9,7 +9,8 @@ def load(file_handler, include_root=False, **kwargs):
     content = xmltodict.parse(file_handler, **kwargs)
     if include_root:
         return content
-    return next(iter(content.values()))
+    data = next(iter(content.values()))
+    return (data,) if isinstance(data, str) else data
 
 
 def dump(data, file_handler, xml_root="root", **kwargs):

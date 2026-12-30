@@ -1,6 +1,7 @@
 import csv
 import importlib
 import json
+import os
 import pickle
 import shutil
 import sys
@@ -1171,6 +1172,131 @@ def test_atomic_write_cleanup_on_serialization_error(tmp_file_dir):
 
     assert _find_atomic_tmps(source_path) == []
     assert source_path.read_text() == original
+
+
+@pytest.mark.parametrize("mode", ["a", "at", "a+"])
+def test_append_modes_keep_content(tmp_file_dir, mode):
+    path = tmp_file_dir / "append.txt"
+    path.write_text("old\n")
+    FileStream(path).map(lambda _: "new").save(f_open={"mode": mode})
+    assert path.read_text() == "old\nnew"
+
+
+@pytest.mark.parametrize("mode", ["r+", "x"])
+def test_save_unsupported_mode_raises(tmp_file_dir, mode):
+    path = tmp_file_dir / "mode.txt"
+    path.write_text("old")
+    with pytest.raises(ValueError, match="Unsupported mode for saving"):
+        FileStream(path).save(f_open={"mode": mode})
+    assert path.read_text() == "old"
+
+
+@pytest.mark.parametrize("suffix", [".json", ".xml", ".pickle", ".pkl"])
+def test_append_raises_if_format_does_not_support_it(tmp_file_dir, suffix):
+    # e.g. appending to JSON would give {"a": 1}{"b": 2}, which cannot be read back
+    path = tmp_file_dir / f"append{suffix}"
+    FileStream(_build_input_path("flat", "foo", ".json")).save(path)
+    original = path.read_bytes()
+    with pytest.raises(ValueError, match="Cannot append"):
+        FileStream(path).save(f_open={"mode": "a"})
+    assert path.read_bytes() == original
+
+
+def test_append_to_csv_writes_header_once(tmp_file_dir):
+    src = tmp_file_dir / "rows.csv"
+    src.write_text("a,b\n1,2\n")
+    dst = tmp_file_dir / "all_rows.csv"
+    for _ in range(2):
+        FileStream(src).save(dst, f_open={"mode": "a"})
+    assert dst.read_text() == "a,b\n1,2\n1,2\n"
+
+
+@pytest.mark.parametrize("content", ["a\n\nb\n", "a\nb", ""])
+def test_update_plain_keeps_line_breaks(tmp_file_dir, content):
+    path = tmp_file_dir / "lines.txt"
+    path.write_text(content)
+    FileStream(path).save()
+    assert path.read_text() == content
+
+
+@pytest.mark.parametrize("explicit_path", [False, True])
+def test_update_unknown_extension_keeps_format(tmp_file_dir, explicit_path):
+    path = tmp_file_dir / "data.foo"
+    path.write_text('{"a": 1}')
+    FileStream(path).concat({"b": 2}).save(str(path) if explicit_path else None)
+    assert path.read_text() == '{"a": 1, "b": 2}'
+
+
+@pytest.mark.parametrize("content", ["", "# note\n"])
+def test_blank_or_comment_only_text_is_not_toml(tmp_file_dir, content):
+    path = tmp_file_dir / "notes.foo"
+    path.write_text(content)
+    FileStream(path).concat(["new"]).save()
+    assert path.read_text() == f"{content}new"
+
+
+def test_update_keeps_forced_format(tmp_file_dir):
+    path = tmp_file_dir / "app.env"
+    path.write_text("a: 1\n")
+    FileStream.process(path, format="yaml").save()
+    assert path.read_text() == "a: 1\n"
+
+
+def test_uppercase_extensions(tmp_file_dir):
+    path = tmp_file_dir / "DATA.JSON"
+    path.write_text('{"a": 1}')
+    FileStream(path).save()
+    assert path.read_text() == '{"a": 1}'
+
+    path = tmp_file_dir / "ROWS.CSV"
+    path.write_text("a,b\n1,2\n")
+    FileStream(path).save()
+    assert FileStream(path).to_list() == [{"a": "1", "b": "2"}]
+
+
+@pytest.mark.parametrize("mode", [0o600, 0o644, 0o755])
+def test_save_keeps_permissions(tmp_file_dir, mode):
+    path = tmp_file_dir / "perm.json"
+    path.write_text('{"a": 1}')
+    path.chmod(mode)
+    FileStream(path).save()
+    assert path.stat().st_mode & 0o777 == mode
+
+
+def test_save_new_file_has_default_permissions(tmp_file_dir):
+    regular = tmp_file_dir / "regular.json"
+    regular.write_text('{"a": 1}')
+    path = tmp_file_dir / "new.json"
+    FileStream(regular).save(path)
+    assert path.stat().st_mode == regular.stat().st_mode
+
+
+def test_save_to_readonly_file_raises(tmp_file_dir, monkeypatch):
+    path = tmp_file_dir / "read_only.json"
+    path.write_text('{"a": 1}')
+    # chmod is not enough when tests run as root
+    monkeypatch.setattr(os, "access", lambda *_: False)
+    with pytest.raises(PermissionError, match="is read-only"):
+        FileStream(path).concat({"b": 2}).save()
+    assert path.read_text() == '{"a": 1}'
+
+
+def test_save_to_special_file_raises(tmp_file_dir):
+    path = tmp_file_dir / "pipe"
+    os.mkfifo(path)
+    with pytest.raises(ValueError, match="is not a regular file"):
+        FileStream(_build_input_path("flat", "foo", ".json")).save(path)
+    assert path.is_fifo()
+
+
+def test_save_follows_symlink(tmp_file_dir):
+    target = tmp_file_dir / "target.json"
+    target.write_text('{"a": 1}')
+    link = tmp_file_dir / "link.json"
+    link.symlink_to(target.name)
+    FileStream(link).concat({"b": 2}).save()
+    assert link.is_symlink()
+    assert target.read_text() == '{"a": 1, "b": 2}'
 
 
 def test_pickle_dict_round_trip(tmp_file_dir):

@@ -14,7 +14,7 @@ For user documentation, see [README.md](README.md) and [docs/](docs/). For build
 7. [Mappings and DictItem](#7-mappings-and-dictitem)
 8. [FileStream](#8-filestream)
 9. [Design rules](#9-design-rules)
-10. [Known limitations](#10-known-limitations)
+10. [Known limitations and caveats](#10-known-limitations-and-caveats)
 
 ## 1. Overview
 
@@ -211,7 +211,7 @@ The file is loaded in `__new__`, which `process` calls directly. `__init__` is e
 | `MAPPING_READ_CONFIG`, `MAPPING_WRITE_CONFIG` | json, toml, yaml, xml, ini, pickle | the module named in the table |
 | `PLAIN_FORMATS` | txt, log, md, env, … | text lines |
 
-An entry of a mapping table names the module, the function, the file mode, the parse error (read only) and the extra options it accepts. The module is imported when the format is first used. `AliasDict` maps `.yml`, `.cfg` and `.pkl` to their main names.
+An entry of a mapping table names the module, the function, the file mode, the parse error (read only), whether it can be appended to (write only) and the extra options it accepts. The module is imported when the format is first used. `AliasDict` maps `.yml`, `.cfg` and `.pkl` to their main names.
 
 Options reach three places: `f_open` goes to `open()`, `f_read` / `f_write` go to the parser or dumper, and other keyword arguments go to Pyrio's own handlers if they are listed in `extra_keys`.
 
@@ -239,14 +239,20 @@ flowchart TB
 
 ### Writing
 
+The extension of the target picks the format. If the target is the source file and its extension is plain or unknown, `save()` uses the format the file was read with.
+
 The stream becomes one object before it is written. For mapping formats `materialize` decides which: a dict by default, or a list, a tuple, a single raw element, or the result of a callable. TOML has no null, so `None` becomes `"N/A"` there unless a `null_handler` is given.
 
 `_atomic_write` then protects the target:
 
-1. Create a temporary file in the same directory, so that the final step stays on one file system.
-2. In mode `"a"`, copy the current content into it.
+1. Create a temporary file in the same directory, so that the final step stays on one file system. It gets the permissions of the existing file, or the system defaults for a new one.
+2. When appending, copy the current content into it.
 3. Write the output.
 4. Replace the target with `os.replace`. On any error, delete the temporary file and leave the target as it was.
+
+Symlinks are followed, so the file they point to is updated. Read-only files and targets that are not regular files, such as `/dev/null`, are refused.
+
+Only modes that write (`"w"`) or append (`"a"`) are accepted. JSON, XML and pickle files hold a single document, so they cannot be appended to.
 
 Evaluating the stream closes it, so **`on_close` handlers run before the file is written**. If a handler raises, nothing is saved.
 
@@ -287,7 +293,7 @@ Check these before changing the code they concern.
 
 - `docs/leet.md` includes code from `examples/` by line number. When lines move there, update it.
 
-## 10. Known limitations
+## 10. Known limitations and caveats
 
 **Streams**
 
@@ -297,6 +303,8 @@ Check these before changing the code they concern.
 **Files**
 
 - **The whole file is loaded into memory.** There is no lazy reading.
+- **Saving replaces the file with a new one.** Permissions are kept, but the owner, group, ACLs and hard links are not.
+- **Appending to TOML is safe only for new tables.** A plain key becomes part of the last table in the file, and a table or key that already exists makes the file invalid.
 - **Loading a pickle file can run code from it.** Open only trusted ones.
 - **A broken file does not raise by default.** `FileStream(path)` and `process(path)` return malformed JSON as lines of text. Use `process(path, format="json")` to get the error.
 - **Unknown keyword arguments of `process` and `save` are ignored** when the format does not list them.

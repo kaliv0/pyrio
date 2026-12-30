@@ -649,6 +649,7 @@ FileStream("path/to/file.json").concat(in_memory_dict).save()
 ```
 
 NB: if while updating the file something goes wrong, the original content will be restored/preserved
+<br>File permissions are kept, symlinks are followed and saving to a read-only file raises <i>PermissionError</i>
 
 - handle null values
   <br>(pass <i>null_handler</i> function to replace null values)
@@ -674,7 +675,9 @@ FileStream("path/to/file.json").concat(in_memory_dict).save(
 ```
 
 E.g. to <i>append</i> to existing file pass <i>f_open={"mode": "a"}</i> to the <i>save()</i> method.
-<br>NB: By default saving <i>plain text</i> uses <i>"\n"</i> as <i>delimiter</i> between items,
+<br>Only <i>"w"</i> and <i>"a"</i> modes are supported (also <i>"wb"</i>, <i>"a+"</i> etc.), and <i>.json</i>, <i>.xml</i> and <i>.pickle</i> files cannot be appended to.
+<br>Appending to <i>.csv</i>/<i>.tsv</i> doesn't repeat the header, so the columns must be in the same order as in the file.
+<br>NB: By default saving <i>plain text</i> uses <i>"\n"</i> as <i>delimiter</i> between items (unless they already end with one),
 <br>you can pass <i>custom delimiter</i> using <i>f_write</i>
 
 ```python

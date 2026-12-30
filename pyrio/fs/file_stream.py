@@ -2,11 +2,11 @@ import csv
 import importlib
 import os
 import shutil
-import tempfile
 from collections.abc import Mapping
 from contextlib import contextmanager
 from itertools import chain
 from pathlib import Path
+from secrets import token_hex
 
 from aldict import AliasDict
 
@@ -77,34 +77,40 @@ MAPPING_WRITE_CONFIG = AliasDict(
             "import_mod": "tomli_w",
             "callable": "dump",
             "write_mode": "wb",
+            "supports_append": True,
             "default_null_handler": DictItem.replace_null("N/A"),
         },
         ".json": {
             "import_mod": "json",
             "callable": "dump",
             "write_mode": "w",
+            "supports_append": False,
         },
         ".yaml": {
             "import_mod": "yaml",
             "callable": "dump",
             "write_mode": "w",
+            "supports_append": True,
         },
         ".xml": {
             "import_mod": "pyrio.io.xml_handler",
             "callable": "dump",
             "write_mode": "w",
+            "supports_append": False,
             "extra_keys": ("xml_root",),
         },
         ".ini": {
             "import_mod": "pyrio.io.ini_handler",
             "callable": "dump",
             "write_mode": "w",
+            "supports_append": True,
             "extra_keys": ("nest_sections", "join_lists", "wrap_root"),
         },
         ".pickle": {
             "import_mod": "pickle",
             "callable": "dump",
             "write_mode": "wb",
+            "supports_append": False,
         },
     },
     aliases={".yaml": ".yml", ".ini": ".cfg", ".pickle": ".pkl"},
@@ -155,7 +161,7 @@ class FileStream(BaseStream):
         if file_path is None:
             raise NoneTypeError("File path cannot be None")
 
-        iterable = cls._try_read(file_path, f_open, f_read, format, default_to_plain, **kwargs)
+        iterable, obj._format = cls._try_read(file_path, f_open, f_read, format, default_to_plain, **kwargs)
         super(cls, obj).__init__(iterable)
         obj._file_path = file_path
         return obj
@@ -180,7 +186,7 @@ class FileStream(BaseStream):
         f_read = f_read or {}
 
         forced_format = format is not None
-        suffix = cls._normalize_format(format) if forced_format else path.suffix
+        suffix = cls._normalize_format(format) if forced_format else path.suffix.lower()
         formats = [suffix]
         if not (forced_format or default_to_plain):
             # keep SNIFF_FORMATS order
@@ -190,7 +196,9 @@ class FileStream(BaseStream):
             # NB: caller f_read is format-specific - subsequent sniff candidates get empty config
             data, err = cls._read_file(path, fmt, f_open, f_read if i == 0 else {}, **kwargs)
             if err is None:
-                return data
+                if suffix not in MAPPING_READ_CONFIG and not data and fmt == ".toml":
+                    continue  # don't treat blank and comment-only text as valid TOML
+                return data, fmt
             if isinstance(err, UnicodeDecodeError):
                 raise err
             if forced_format and not default_to_plain:
@@ -199,7 +207,7 @@ class FileStream(BaseStream):
         data, err = cls._read_plain(path, f_open)
         if err is not None:
             raise err
-        return data
+        return data, ".txt"
 
     @staticmethod
     def _normalize_format(fmt):
@@ -289,27 +297,35 @@ class FileStream(BaseStream):
         f_open = f_open or {}
         f_write = f_write or {}
 
-        if (suffix := path.suffix) in DSV_CONFIG:
-            self._write_dsv(path, f_open, f_write, null_handler)
+        suffix = path.suffix.lower()
+        if path == Path(self._file_path) and suffix not in chain(DSV_CONFIG, MAPPING_WRITE_CONFIG):
+            # source file with unknown or plain extension: keep the format it was read with
+            suffix = self._format
+
+        if suffix in DSV_CONFIG:
+            self._write_dsv(path, suffix, f_open, f_write, null_handler)
         elif suffix in MAPPING_WRITE_CONFIG:
-            self._write_mapping(path, f_open, f_write, null_handler, materialize=materialize, **kwargs)
+            self._write_mapping(
+                path, suffix, f_open, f_write, null_handler, materialize=materialize, **kwargs
+            )
         else:
             self._write_plain(path, f_open, f_write)
 
-    def _write_dsv(self, path, f_open, f_write, null_handler=None):
+    def _write_dsv(self, path, suffix, f_open, f_write, null_handler=None):
         if null_handler:
             self.map(null_handler)
         output = self.map(self._row_as_dict).to_tuple()
 
         f_open = {"mode": "w", **f_open}
         f_write = {
-            "delimiter": DSV_CONFIG[path.suffix]["delimiter"],
+            "delimiter": DSV_CONFIG[suffix]["delimiter"],
             "fieldnames": output[0].keys() if output else (),
             **f_write,
         }
         with self._atomic_write(path, f_open) as f:  # noqa
             writer = csv.DictWriter(f, **f_write)
-            writer.writeheader()
+            if not f.tell():  # skip header when appending to existing rows
+                writer.writeheader()
             writer.writerows(output)
 
     @staticmethod
@@ -320,14 +336,16 @@ class FileStream(BaseStream):
             return dict(row)
         return Stream(row).to_dict()
 
-    def _write_mapping(self, path, f_open, f_write, null_handler=None, materialize="dict", **kwargs):
-        config = MAPPING_WRITE_CONFIG[path.suffix]
+    def _write_mapping(self, path, suffix, f_open, f_write, null_handler=None, materialize="dict", **kwargs):
+        config = MAPPING_WRITE_CONFIG[suffix]
         if existing_null_handler := null_handler or config.get("default_null_handler"):
             self.map(existing_null_handler)  # noqa
 
         output = self._materialize(materialize)
         extra = {k: kwargs[k] for k in config.get("extra_keys", ()) if k in kwargs}
         f_open = {"mode": config["write_mode"], **f_open}
+        if "a" in f_open["mode"] and not config["supports_append"]:
+            raise ValueError(f"Cannot append to '{suffix}' format")
 
         dump = getattr(importlib.import_module(config["import_mod"]), config["callable"])
         with self._atomic_write(path, f_open) as f:  # noqa
@@ -352,7 +370,11 @@ class FileStream(BaseStream):
     def _write_plain(self, path, f_open, f_write):
         f_open = {"mode": "w", **f_open}
 
-        output = self.to_string(f_write.get("delimiter", "\n"))
+        if "delimiter" in f_write:
+            output = self.to_string(f_write["delimiter"])
+        else:
+            *lines, last = self.map(str).to_list() or [""]  # lines=[], last="" if stream is empty
+            output = "".join(line if line.endswith("\n") else f"{line}\n" for line in lines) + last
         header = f_write.get("header", "")
         footer = f_write.get("footer", "")
         if header or footer:
@@ -374,14 +396,25 @@ class FileStream(BaseStream):
     def _prepare_file_path(self, file_path):
         if file_path is None:
             file_path = self._file_path
-        return self._get_file_path(file_path, read_mode=False)
+        path = self._get_file_path(file_path, read_mode=False)
+        if path.exists():
+            if not path.is_file():
+                raise ValueError(f"Given path '{file_path}' is not a regular file")
+            if not os.access(path, os.W_OK):
+                raise PermissionError(f"Given file '{file_path}' is read-only")
+        return path
 
     @contextmanager
     def _atomic_write(self, path, f_open):
+        mode = f_open["mode"]
+        if any(m in mode for m in ("r", "x")):
+            raise ValueError(f"Unsupported mode for saving: {mode!r}; expected 'w' or 'a'")
+
+        path = path.resolve()
         tmp_path = self._prepare_tmp_path(path)
         replaced = False
         try:
-            if f_open["mode"] == "a" and path.exists():
+            if "a" in mode and path.exists():
                 shutil.copyfile(path, tmp_path)
 
             with open(tmp_path, **f_open) as f:
@@ -394,11 +427,11 @@ class FileStream(BaseStream):
                 tmp_path.unlink(missing_ok=True)
 
     def _prepare_tmp_path(self, path):
-        fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
-        # NB: following atomicwrites pattern =>
-        # discard raw fd (usually binary mode) and reopen with real open() kwargs (inside _atomic_write)
-        os.close(fd)
-        return Path(tmp_name)
+        tmp_path = path.with_name(f".{path.name}.{token_hex(8)}.tmp")
+        if path.exists():
+            tmp_path.touch(mode=0o600, exist_ok=False)
+            shutil.copymode(path, tmp_path)
+        return tmp_path
 
     def __repr__(self):
         try:

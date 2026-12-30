@@ -35,6 +35,7 @@ class BaseStream:
 
     @property
     def iterable(self):
+        raise_if_consumed(self)
         if isinstance(self._iterable, Mapping):
             self._iterable = tuple(DictItem(k, v) for k, v in self._iterable.items())
         return self._iterable
@@ -257,12 +258,9 @@ class BaseStream:
     @terminal
     def compare_with(self, other, comparator=None):
         """Compares current stream with another one based on a given comparator"""
-        if isinstance(other, BaseStream):
-            raise_if_consumed(other)
-            other = other.iterable
         comparator = comparator or (lambda a, b: a == b)
         left = iter(self.iterable)
-        right = iter(other)
+        right = iter(other.iterable) if isinstance(other, BaseStream) else iter(other)
         sentinel = object()
         while True:
             a = next(left, sentinel)

@@ -121,7 +121,7 @@ Two decorators in `decorators/handler.py` work together:
 - **`@pre_call(handle_consumed)`** on a class wraps each public instance method defined in it. The wrapper raises `IllegalStateError` if the stream is closed.
 - **`@terminal`** on a method marks it as terminal. For these, the wrapper also calls `close()` in a `finally` block.
 
-`pre_call` skips names that start with `_`, classmethods, staticmethods and properties. It also skips `close`, which must be safe to call twice. `__iter__` and `__getattr__` therefore call `raise_if_consumed` themselves.
+`pre_call` skips names that start with `_`, classmethods, staticmethods and properties. It also skips `close`, which must be safe to call twice. `__iter__`, `__getattr__` and the `iterable` getter therefore call `raise_if_consumed` themselves.
 
 `pre_call` only sees methods defined in the class it decorates, so every class in the hierarchy that adds operations needs it.
 
@@ -259,7 +259,7 @@ Check these before changing the code they concern.
 - Never write `yield` in a stream method, because that turns the method itself into a generator. Generator functions live in `StreamGenerator` or in private static methods. Generator expressions are fine.
 - Explicit argument checks belong in the stream method, not in the generator.
 - Read `self.iterable`, not `self._iterable`, or mappings are not converted.
-- `__repr__` never reads from an iterator, because that would consume elements.
+- `__repr__` never reads from an iterator, because that would consume elements, and never raises on a closed stream.
 
 **Packages**
 
@@ -282,7 +282,6 @@ Check these before changing the code they concern.
 
 - **A stream is not copied by its operations.** `a = s.map(f)` and `s` are the same object, so one stream cannot be split into two pipelines.
 - **Streams passed to `concat` are closed** when they are read. The one passed to `compare_with` is read, but stays open.
-- **The `iterable` property is not guarded**, so it can still be read on a closed stream.
 - **`flatten` is recursive**, so very deep nesting can reach Python's recursion limit.
 
 **Files**

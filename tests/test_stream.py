@@ -631,6 +631,15 @@ def test_len_marks_stream_consumed():
         stream.to_list()
 
 
+def test_reading_iterable_of_consumed_stream():
+    stream = Stream([1, 2, 3])
+    stream.to_list()
+
+    with pytest.raises(IllegalStateError) as e:
+        stream.iterable  # noqa
+    assert str(e.value) == "Stream object already consumed"
+
+
 def test_stream_close():
     stream = Stream.of(1, 2, 3)
     assert stream._is_consumed is False
@@ -1166,6 +1175,12 @@ def test_repr_empty_stream():
 
 def test_repr_unsized_iterable_falls_back_to_base():
     assert repr(Stream(i for i in range(3))) == "Stream.of(<iterable>)"
+
+
+def test_repr_consumed_stream():
+    stream = Stream([1, 2, 3])
+    stream.close()
+    assert repr(stream) == "Stream.of(<iterable>)"
 
 
 def test_repr_truncation_does_not_consume_stream(Flag):

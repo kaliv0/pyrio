@@ -411,6 +411,13 @@ def test_file_stream_repr_without_count_when_unsized():
     assert repr(FileStream(path).map(lambda x: x.key)) == f"FileStream.of({path!r})"
 
 
+def test_file_stream_repr_consumed():
+    path = _build_input_path("flat", "foo", ".json")
+    stream = FileStream(path)
+    stream.close()
+    assert repr(stream) == f"FileStream.of({path!r})"
+
+
 def test_file_stream_repr_does_not_consume(Flag):
     flag = Flag()
     path = _build_input_path("flat", "foo", ".json")

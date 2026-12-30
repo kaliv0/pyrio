@@ -11,7 +11,7 @@ from pathlib import Path
 from aldict import AliasDict
 
 from pyrio.decorators import handle_consumed, pre_call, terminal
-from pyrio.exceptions import NoneTypeError, UnknownSuffixError, UnsupportedFormatError
+from pyrio.exceptions import IllegalStateError, NoneTypeError, UnknownSuffixError, UnsupportedFormatError
 from pyrio.streams import BaseStream, Stream
 from pyrio.utils import DictItem
 
@@ -403,7 +403,7 @@ class FileStream(BaseStream):
     def __repr__(self):
         try:
             n = len(self.iterable)
-        except TypeError:
+        except (TypeError, IllegalStateError):
             count = ""
         else:
             count = f", {n} elements"

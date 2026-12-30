@@ -68,7 +68,7 @@ Stream([1, 2, 3]).concat([5, 6]).to_list()
   <br>(prepend new stream/iterable to the current one)
 
 ```python
-Stream([2, 3, 4]).prepend(0, 1).to_list()
+Stream([2, 3, 4]).prepend([0, 1]).to_list()
 Stream.of(3, 4, 5).prepend(Stream.of([0, 1], 2)).to_list()
 ```
 
@@ -225,7 +225,7 @@ Stream.of(1, 2, 3, 5, 6, 7, 2).drop_while(lambda x: x < 5).to_list()
 
 - reverse
   <br>(sorts the elements of the current stream in reverse order,
-  <br>alias for <i>'sort(collector, reverse=True)'</i>)
+  <br>alias for <i>'sort(comparator, reverse=True)'</i>)
 
 ```python
 (Stream.of((3, 30), (2, 30), (2, 20), (1, 20), (1, 10))
@@ -316,12 +316,12 @@ Stream(first_dict).concat(Stream(second_dict)).to_dict()
 
 ```python
 Stream({"a": 1, "b": [2, 3]}).to_string()
-# "Stream(DictItem(key=a, value=1), DictItem(key=b, value=[2, 3]))"
+# "DictItem(key='a', value=1), DictItem(key='b', value=[2, 3])"
 ```
 
 ```python
 Stream({"a": 1, "b": [2, 3]}).map(lambda x: {x.key: x.value}).to_string(delimiter=" | ")
-# "Stream({'a': 1} | {'b': [2, 3]})"
+# "{'a': 1} | {'b': [2, 3]}"
 ```
 
 - alternative for working with collectors is using the <i>collect</i> method
@@ -337,13 +337,13 @@ Stream.of("x", "y", "z").collect(str, str_delimiter="->")
 - grouping
 
 ```python
-Stream("AAAABBBCCD").group_by(collector=lambda key, grouper: (key, len(grouper)))
+Stream("AAAABBBCCD").grouped_by(collector=lambda key, grouper: (key, len(grouper)))
 # {"A": 4, "B": 3, "C": 2, "D": 1}
 ```
 
 ```python
 coll = [Foo("fizz", 1), Foo("fizz", 2), Foo("fizz", 3), Foo("buzz", 2), Foo("buzz", 3), Foo("buzz", 4), Foo("buzz", 5)]
-Stream(coll).group_by(
+Stream(coll).grouped_by(
     classifier=lambda obj: obj.name,
     collector=lambda key, grouper: (key, [(obj.name, obj.num) for obj in list(grouper)]))
 # {"fizz": [("fizz", 1), ("fizz", 2), ("fizz", 3)],
@@ -398,14 +398,6 @@ Stream.of(1, 2, 3, 4, 5).average().get()
 
 ```python
 Stream.of(1, 2, 3, 4).filter(lambda x: x % 2 == 0).find_first().get()
-```
-
-- find_any
-  <br>(search for an element of the stream that satisfies a predicate,
-  returns an Optional with some of the found values, if any, or None)
-
-```python
-Stream.of(1, 2, 3, 4).filter(lambda x: x % 2 == 0).find_any().get()
 ```
 
 - any_match

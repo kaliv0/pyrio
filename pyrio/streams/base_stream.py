@@ -40,10 +40,6 @@ class BaseStream:
         raise_if_consumed(self)
         return self._iterable
 
-    @iterable.setter
-    def iterable(self, value):
-        self._iterable = value
-
     def concat(self, *streams):
         """Concatenates several streams together or adds new streams/collections to the current one"""
         self._iterable = StreamGenerator.concat(self._iterable, *streams)

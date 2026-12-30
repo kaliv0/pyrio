@@ -1,5 +1,5 @@
 class ItertoolsMixin:
-    iterable = None
+    _iterable = None
 
     def accumulate(self, *, func=None, initial=None): ...
     def batched(self, *, n, strict=False): ...

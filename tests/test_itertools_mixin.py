@@ -179,6 +179,16 @@ def test_zip_longest():
     )
 
 
+def test_itertools_called_after_stream_is_consumed():
+    stream = Stream([1, 2, 3])
+    batched = stream.batched
+    stream.to_list()
+
+    with pytest.raises(IllegalStateError) as e:
+        batched(n=2)
+    assert str(e.value) == "Stream object already consumed"
+
+
 def test_non_existing_function_called():
     with pytest.raises(MethodNotFoundError) as e:
         Stream.of(1, 2, 3).foo().to_list()

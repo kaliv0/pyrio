@@ -71,7 +71,7 @@ flowchart LR
 ```
 
 1. `Stream(...)` stores the iterable. Nothing is read.
-2. `filter` and `map` wrap `self.iterable` in a generator and **return the same stream object**.
+2. `filter` and `map` wrap `self._iterable` in a generator and **return the same stream object**.
 3. `to_list` pulls the elements through the chain, one at a time.
 4. The stream closes itself, even if an operation raised. Any later operation raises `IllegalStateError`.
 
@@ -121,7 +121,9 @@ Two decorators in `decorators/handler.py` work together:
 - **`@pre_call(handle_consumed)`** on a class wraps each public instance method defined in it. The wrapper raises `IllegalStateError` if the stream is closed.
 - **`@terminal`** on a method marks it as terminal. For these, the wrapper also calls `close()` in a `finally` block.
 
-`pre_call` skips names that start with `_`, classmethods, staticmethods and properties. It also skips `close`, which must be safe to call twice. `__iter__`, `__getattr__` and the `iterable` getter therefore call `raise_if_consumed` themselves.
+`pre_call` skips names that start with `_`, classmethods, staticmethods and properties. It also skips `close`, which must be safe to call twice. `__iter__`, the itertools wrapper in `__getattr__` and the `iterable` getter therefore call `raise_if_consumed` themselves.
+
+Stream methods read `self._iterable`, so each call is checked only once, by the wrapper. The `iterable` property is for access from outside, and checks on every read.
 
 `pre_call` only sees methods defined in the class it decorates, so every class in the hierarchy that adds operations needs it.
 
@@ -177,7 +179,7 @@ The recipes (`sliding_window`, `grouper`, `partition`, …) are ordinary methods
 
 A stream over a mapping is a stream of `DictItem(key, value)`. The conversion happens in these places:
 
-- the `iterable` getter of `BaseStream`, for the source of the stream. It runs once, on first access.
+- `BaseStream.__init__`, for the source of the stream. Later changes to the mapping are not seen by the stream.
 - `@map_dict_items` on `StreamGenerator.concat`, for mappings passed to `concat` and `prepend`. `_integrate` applies it to `chain` too.
 
 `DictItem` keeps the original value in `_value`. The `value` property shows a nested dict as a tuple of `DictItem`s, built on first access and cached. Dicts inside lists are not converted.
@@ -253,12 +255,12 @@ Check these before changing the code they concern.
 
 **Streams**
 
-- An intermediate operation sets `self.iterable` and returns `self`.
+- An intermediate operation sets `self._iterable` and returns `self`.
 - An operation that returns a result is marked `@terminal`.
 - A class that adds operations is decorated with `@pre_call(handle_consumed)`.
 - Never write `yield` in a stream method, because that turns the method itself into a generator. Generator functions live in `StreamGenerator` or in private static methods. Generator expressions are fine.
 - Explicit argument checks belong in the stream method, not in the generator.
-- Read `self.iterable`, not `self._iterable`, or mappings are not converted.
+- Inside a guarded method use `self._iterable`. For another stream, and in `__iter__`, use `.iterable`, or a closed stream is not detected.
 - `__repr__` never reads from an iterator, because that would consume elements, and never raises on a closed stream.
 
 **Packages**

@@ -16,18 +16,17 @@ INVALID_SIZE = "{name} size must be at least {n}"
 class ItertoolsMixin:
     """Provides integration with itertools methods. Pass corresponding parameters as kwargs"""
 
-    iterable = None
+    _iterable = None
 
     def __getattr__(self, item):
-        # NB: pre_call skips __gettattr__ -> whitout this check consumed stream can still try to call dynamic itertools
-        raise_if_consumed(self)
-
         func = getattr(it, item, None)
         if func is None:
             raise MethodNotFoundError(f"'{item}' not found")
 
         @wraps(func)
         def wrapper(**kwargs):
+            # NB: pre_call skips __getattr__ -> without this check consumed stream can still call dynamic itertools
+            raise_if_consumed(self)
             return self._integrate(func, **kwargs)
 
         return wrapper
@@ -38,15 +37,15 @@ class ItertoolsMixin:
             case "islice":
                 args = [kwargs.pop(name, None) for name in ("start", "stop", "step")]
                 # islice rejects any other names left in kwargs
-                self.iterable = it_func(self.iterable, *args, **kwargs)
+                self._iterable = it_func(self._iterable, *args, **kwargs)
             case "chain":
-                self.iterable = map_dict_items(it_func)(self.iterable, *kwargs.values())
+                self._iterable = map_dict_items(it_func)(self._iterable, *kwargs.values())
             case "repeat" | "tee":
-                self.iterable = it_func(self.iterable, *kwargs.values())
+                self._iterable = it_func(self._iterable, *kwargs.values())
             case "dropwhile" | "filterfalse" | "starmap" | "takewhile":
-                self.iterable = it_func(*kwargs.values(), self.iterable)
+                self._iterable = it_func(*kwargs.values(), self._iterable)
             case "product" | "zip_longest":
-                self.iterable = it_func(*self.iterable, **kwargs)
+                self._iterable = it_func(*self._iterable, **kwargs)
             case _:
                 try:
                     parameters = signature(it_func).parameters
@@ -56,12 +55,12 @@ class ItertoolsMixin:
                 # only iterable as arg
                 if len(parameters) == 1 and "iterable" in parameters:
                     # NB: pass extra unnecessary **kwargs so we raise proper Exception
-                    self.iterable = it_func(self.iterable, **kwargs)
+                    self._iterable = it_func(self._iterable, **kwargs)
                 # all kwargs
                 else:
                     if sequence := next((name for name in {"iterable", "data"} if name in parameters), None):
-                        kwargs[sequence] = self.iterable
-                    self.iterable = it_func(**kwargs)
+                        kwargs[sequence] = self._iterable
+                    self._iterable = it_func(**kwargs)
 
         return self
 
@@ -69,43 +68,42 @@ class ItertoolsMixin:
     # https://docs.python.org/3/library/itertools.html#itertools-recipes
     def tabulate(self, mapper, start=0):
         """Returns function(0), function(1), ..."""
-        self.iterable = map(mapper, it.count(start))
+        self._iterable = map(mapper, it.count(start))
         return self
 
     def repeat_func(self, operation, times=None):
         """Repeats calls to func with specified arguments"""
-        args = tuple(self.iterable)
-        self.iterable = it.starmap(operation, it.repeat(args) if times is None else it.repeat(args, times))
+        args = tuple(self._iterable)
+        self._iterable = it.starmap(operation, it.repeat(args) if times is None else it.repeat(args, times))
         return self
 
     def ncycles(self, count=0):
         """Returns the stream elements n times"""
-        self.iterable = it.chain.from_iterable(it.repeat(tuple(self.iterable), count))
+        self._iterable = it.chain.from_iterable(it.repeat(tuple(self._iterable), count))
         return self
 
     def advance(self, n=None):
         """Advances the iterator n-steps ahead. If n is None, drains stream entirely without closing it"""
         if n is None:
-            self.iterable = deque(self.iterable, maxlen=0)
+            self._iterable = deque(self._iterable, maxlen=0)
             return self
         if n < 0:
             raise ValueError("Advance boundary cannot be negative")
-        self.iterable = it.islice(self.iterable, n, None)
+        self._iterable = it.islice(self._iterable, n, None)
         return self
 
     @terminal
     def all_equal(self, key=None):
         """Returns True if all elements of the stream are equal to each other"""
-        return len(list(it.islice(it.groupby(self.iterable, key), 2))) <= 1
+        return len(list(it.islice(it.groupby(self._iterable, key), 2))) <= 1
 
     @terminal
     def take_nth(self, idx, default=None):
         """Returns Optional with the nth element of the stream or a default value"""
         if idx < 0:
-            self._ensure_sized()
-            if (idx := len(self.iterable) + idx) < 0:
+            if (idx := self._ensure_sized() + idx) < 0:
                 return Optional.of_nullable(default)
-        return Optional.of_nullable(next(it.islice(self.iterable, idx, None), default))
+        return Optional.of_nullable(next(it.islice(self._iterable, idx, None), default))
 
     def view(self, start=0, stop=None, step=None):
         """Provides access to a selected part of the stream"""
@@ -115,27 +113,27 @@ class ItertoolsMixin:
         negative_start = start < 0
         negative_stop = stop is not None and stop < 0
         if negative_start or negative_stop:
-            self._ensure_sized()
-            length = len(self.iterable)
+            length = self._ensure_sized()
             if negative_start:
                 start = max(length + start, 0)
             if negative_stop:
                 stop = max(length + stop, 0)
 
-        self.iterable = it.islice(self.iterable, start, stop, step)
+        self._iterable = it.islice(self._iterable, start, stop, step)
         return self
 
     def _ensure_sized(self):
+        """Returns the number of elements, storing them in a list if the source has no length"""
         try:
-            len(self.iterable)
+            return len(self._iterable)
         except TypeError:
-            self.iterable = list(self.iterable)
-        return self
+            self._iterable = list(self._iterable)
+            return len(self._iterable)
 
     # ### unique ###
     def unique(self, key=None, reverse=False):
         """Yields unique elements in sorted order. Supports unhashable inputs"""
-        self.iterable = self._unique(sorted(self.iterable, key=key, reverse=reverse), key=key)
+        self._iterable = self._unique(sorted(self._iterable, key=key, reverse=reverse), key=key)
         return self
 
     @staticmethod
@@ -144,12 +142,12 @@ class ItertoolsMixin:
 
     def unique_just_seen(self, key=None):
         """Yields unique elements, preserving order. Remembers only the element just seen"""
-        self.iterable = map(next, map(operator.itemgetter(1), it.groupby(self.iterable, key)))
+        self._iterable = map(next, map(operator.itemgetter(1), it.groupby(self._iterable, key)))
         return self
 
     def unique_ever_seen(self, key=None):
         """Yields unique elements, preserving order. Remembers all elements ever seen"""
-        self.iterable = self._unique_ever_seen(self.iterable, key)
+        self._iterable = self._unique_ever_seen(self._iterable, key)
         return self
 
     @staticmethod
@@ -166,7 +164,7 @@ class ItertoolsMixin:
         """Collects data into overlapping fixed-length chunks or blocks"""
         if n < 1:
             raise ValueError(INVALID_SIZE.format(name="Window", n=1))
-        self.iterable = self._sliding_window(self.iterable, n)
+        self._iterable = self._sliding_window(self._iterable, n)
         return self
 
     @staticmethod
@@ -181,11 +179,11 @@ class ItertoolsMixin:
         """Collects data into non-overlapping fixed-length chunks or blocks"""
         if n < 1:
             raise ValueError(INVALID_SIZE.format(name="Group", n=1))
-        self.iterable = self._grouper(n, incomplete, fill_value)
+        self._iterable = self._grouper(n, incomplete, fill_value)
         return self
 
     def _grouper(self, n, incomplete="fill", fill_value=None):
-        iterators = [iter(self.iterable)] * n
+        iterators = [iter(self._iterable)] * n
         match incomplete:
             case "fill":
                 return it.zip_longest(*iterators, fillvalue=fill_value)
@@ -201,7 +199,7 @@ class ItertoolsMixin:
     def round_robin(self):
         """Visits input iterables in a cycle until each is exhausted"""
         self._ensure_sized()
-        self.iterable = self._round_robin(self.iterable)
+        self._iterable = self._round_robin(self._iterable)
         return self
 
     @staticmethod
@@ -217,24 +215,25 @@ class ItertoolsMixin:
         Partitions entries into true and false entries.
         Returns a stream of two nested generators
         """
-        true_iter, false_iter = it.tee(self.iterable)
-        self.iterable = filter(predicate, true_iter), it.filterfalse(predicate, false_iter)
+        true_iter, false_iter = it.tee(self._iterable)
+        self._iterable = filter(predicate, true_iter), it.filterfalse(predicate, false_iter)
         return self
 
     def subslices(self):
         """Returns all contiguous non-empty sub-slices"""
-        if not isinstance(self.iterable, Sequence) or isinstance(self.iterable, deque):
+        source = self._iterable
+        if not isinstance(source, Sequence) or isinstance(source, deque):
             # deque is a Sequence, but cannot be sliced
-            self.iterable = list(self.iterable)
-        slices = it.starmap(slice, it.combinations(range(len(self.iterable) + 1), 2))
-        self.iterable = map(operator.getitem, it.repeat(self.iterable), slices)  # noqa
+            source = list(source)
+        slices = it.starmap(slice, it.combinations(range(len(source) + 1), 2))
+        self._iterable = map(operator.getitem, it.repeat(source), slices)  # noqa
         return self
 
     def find_indices(self, value, start=0, stop=None):
         """Returns indices where a value occurs in a sequence or iterable"""
-        self.iterable = (
+        self._iterable = (
             idx
-            for idx, element in enumerate(it.islice(self.iterable, start, stop), start)
+            for idx, element in enumerate(it.islice(self._iterable, start, stop), start)
             if element is value or element == value
         )
         return self

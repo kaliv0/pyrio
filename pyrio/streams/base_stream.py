@@ -18,6 +18,8 @@ class BaseStream:
     def __init__(self, iterable):
         if iterable is None:
             raise NoneTypeError("Cannot create Stream from None")
+        if isinstance(iterable, Mapping):
+            iterable = tuple(DictItem(k, v) for k, v in iterable.items())
         self._iterable = iterable
         self._is_consumed = False
         self._on_close_handlers = []
@@ -36,8 +38,6 @@ class BaseStream:
     @property
     def iterable(self):
         raise_if_consumed(self)
-        if isinstance(self._iterable, Mapping):
-            self._iterable = tuple(DictItem(k, v) for k, v in self._iterable.items())
         return self._iterable
 
     @iterable.setter
@@ -46,64 +46,64 @@ class BaseStream:
 
     def concat(self, *streams):
         """Concatenates several streams together or adds new streams/collections to the current one"""
-        self.iterable = StreamGenerator.concat(self.iterable, *streams)
+        self._iterable = StreamGenerator.concat(self._iterable, *streams)
         return self
 
     def prepend(self, iterable):
         """Prepends iterable to current stream"""
-        self.iterable = StreamGenerator.concat(iterable, self.iterable)
+        self._iterable = StreamGenerator.concat(iterable, self._iterable)
         return self
 
     def filter(self, predicate):
         """Filters values in stream based on given predicate function"""
-        self.iterable = StreamGenerator.filter(self.iterable, predicate)
+        self._iterable = StreamGenerator.filter(self._iterable, predicate)
         return self
 
     def map(self, mapper):
         """Returns a stream consisting of the results of applying the given function to the elements of this stream"""
-        self.iterable = StreamGenerator.map(self.iterable, mapper)
+        self._iterable = StreamGenerator.map(self._iterable, mapper)
         return self
 
     def filter_map(self, mapper, *, discard_falsy=False):
         """Filters out all None or falsy values and applies mapper function to the elements of the stream"""
-        self.iterable = StreamGenerator.filter_map(self.iterable, mapper, discard_falsy)
+        self._iterable = StreamGenerator.filter_map(self._iterable, mapper, discard_falsy)
         return self
 
     def flat_map(self, mapper):
         """Maps each element of the stream and yields the elements of the produced iterators"""
-        self.iterable = StreamGenerator.flat_map(self.iterable, mapper)
+        self._iterable = StreamGenerator.flat_map(self._iterable, mapper)
         return self
 
     def flatten(self):
         """Converts a Stream of multidimensional collection into a one-dimensional"""
-        self.iterable = StreamGenerator.flatten(self.iterable)
+        self._iterable = StreamGenerator.flatten(self._iterable)
         return self
 
     def peek(self, operation):
         """Performs the provided operation on each element of the stream without consuming it"""
-        self.iterable = StreamGenerator.peek(self.iterable, operation)
+        self._iterable = StreamGenerator.peek(self._iterable, operation)
         return self
 
     def distinct(self, selector=None):
         """Returns a stream with the distinct elements of the current one.
         If a selector is passed the distinction is based on the selected item property"""
-        self.iterable = StreamGenerator.distinct(self.iterable, selector)
+        self._iterable = StreamGenerator.distinct(self._iterable, selector)
         return self
 
     @terminal
     def len(self):
         """Returns the count of elements in the stream"""
         try:
-            return len(self.iterable)
+            return len(self._iterable)
         except TypeError:
-            # len(tuple(self.iterable)) is 2x faster but costs O(n) extra memory
-            return sum(1 for _ in self.iterable)
+            # len(tuple(self._iterable)) is 2x faster but costs O(n) extra memory
+            return sum(1 for _ in self._iterable)
 
     @terminal
     def sum(self):
         """Sums the elements of the stream"""
         try:
-            return sum(self.iterable)
+            return sum(self._iterable)
         except TypeError as e:
             raise ValueError(INVALID_NON_NUMBER_ELEMENTS.format(op=self.sum.__name__)) from e
 
@@ -113,7 +113,7 @@ class BaseStream:
         total = 0
         count = 0
         try:
-            for i in self.iterable:
+            for i in self._iterable:
                 total += i
                 count += 1
         except TypeError as e:
@@ -127,49 +127,49 @@ class BaseStream:
         """Discards the first n elements of the stream and returns a new stream with the remaining ones"""
         if count < 0:
             raise ValueError(NEGATIVE_COUNT.format(name="Skip"))
-        self.iterable = StreamGenerator.skip(self.iterable, count)
+        self._iterable = StreamGenerator.skip(self._iterable, count)
         return self
 
     def limit(self, count):
         """Returns a stream with the first n elements, or fewer if the underlying iterator ends sooner"""
         if count < 0:
             raise ValueError(NEGATIVE_COUNT.format(name="Limit"))
-        self.iterable = StreamGenerator.limit(self.iterable, count)
+        self._iterable = StreamGenerator.limit(self._iterable, count)
         return self
 
     def head(self, count):
         """Alias for 'limit'"""
         if count < 0:
             raise ValueError(NEGATIVE_COUNT.format(name="Head"))
-        self.iterable = StreamGenerator.limit(self.iterable, count)
+        self._iterable = StreamGenerator.limit(self._iterable, count)
         return self
 
     def tail(self, count):
         """Returns a stream with the last n elements, or fewer if the underlying iterator ends sooner"""
         if count < 0:
             raise ValueError(NEGATIVE_COUNT.format(name="Tail"))
-        self.iterable = StreamGenerator.tail(self.iterable, count)
+        self._iterable = StreamGenerator.tail(self._iterable, count)
         return self
 
     def take_while(self, predicate):
         """Returns a stream that yields elements based on a predicate"""
-        self.iterable = StreamGenerator.take_while(self.iterable, predicate)
+        self._iterable = StreamGenerator.take_while(self._iterable, predicate)
         return self
 
     def drop_while(self, predicate):
         """Returns a stream that skips elements based on a predicate and yields the remaining ones"""
-        self.iterable = StreamGenerator.drop_while(self.iterable, predicate)
+        self._iterable = StreamGenerator.drop_while(self._iterable, predicate)
         return self
 
     @terminal
     def take_first(self, default=None):
         """Returns Optional with the first element of the stream or a default value"""
-        return Optional.of_nullable(next(iter(self.iterable), default))
+        return Optional.of_nullable(next(iter(self._iterable), default))
 
     @terminal
     def take_last(self, default=None):
         """Returns Optional with the last element of the stream or a default value"""
-        last_item = deque(self.iterable, maxlen=1)
+        last_item = deque(self._iterable, maxlen=1)
         return Optional.of_nullable(last_item[0] if last_item else default)
 
     def sort(self, comparator=None, *, reverse=False):
@@ -177,7 +177,7 @@ class BaseStream:
         Sorts the elements of the current stream according to natural order or based on the given comparator.
         If 'reverse' flag is True, the elements are sorted in descending order
         """
-        self.iterable = StreamGenerator.sort(self.iterable, comparator, reverse)
+        self._iterable = StreamGenerator.sort(self._iterable, comparator, reverse)
         return self
 
     def reverse(self, comparator=None):
@@ -185,7 +185,7 @@ class BaseStream:
         Sorts the elements of the current stream in descending order.
         Alias for 'sort(comparator, reverse=True)'
         """
-        self.iterable = StreamGenerator.sort(self.iterable, comparator, reverse=True)
+        self._iterable = StreamGenerator.sort(self._iterable, comparator, reverse=True)
         return self
 
     @terminal
@@ -196,38 +196,38 @@ class BaseStream:
         Returns an Optional with the first found value, if any, or None
         """
         if predicate is None:
-            return Optional.of_nullable(next(iter(self.iterable), None))
-        return Optional.of_nullable(next(filter(predicate, self.iterable), None))
+            return Optional.of_nullable(next(iter(self._iterable), None))
+        return Optional.of_nullable(next(filter(predicate, self._iterable), None))
 
     @terminal
     def any_match(self, predicate):
         """Returns whether any elements of the stream match the given predicate"""
-        return any(predicate(i) for i in self.iterable)
+        return any(predicate(i) for i in self._iterable)
 
     @terminal
     def all_match(self, predicate):
         """Returns whether all elements of the stream match the given predicate"""
-        return all(predicate(i) for i in self.iterable)
+        return all(predicate(i) for i in self._iterable)
 
     @terminal
     def none_match(self, predicate):
         """Returns whether no elements of the stream match the given predicate"""
-        return not any(predicate(i) for i in self.iterable)
+        return not any(predicate(i) for i in self._iterable)
 
     @terminal
     def min(self, comparator=None, default=None):
         """Returns Optional with the minimum element of the stream according to the given comparator"""
-        return Optional.of_nullable(min(self.iterable, key=comparator, default=default))
+        return Optional.of_nullable(min(self._iterable, key=comparator, default=default))
 
     @terminal
     def max(self, comparator=None, default=None):
         """Returns Optional with the maximum element of the stream according to the given comparator"""
-        return Optional.of_nullable(max(self.iterable, key=comparator, default=default))
+        return Optional.of_nullable(max(self._iterable, key=comparator, default=default))
 
     @terminal
     def for_each(self, operation):
         """Performs an action for each element of this stream"""
-        for i in self.iterable:
+        for i in self._iterable:
             operation(i)
 
     def enumerate(self, start=0):
@@ -235,7 +235,7 @@ class BaseStream:
         Returns each element of the Stream preceded by his corresponding index
         (by default starting from 0 if not specified otherwise)
         """
-        self.iterable = StreamGenerator.enumerate(self.iterable, start)
+        self._iterable = StreamGenerator.enumerate(self._iterable, start)
         return self
 
     @terminal
@@ -244,7 +244,7 @@ class BaseStream:
         Reduces the elements to a single one, by repeatedly applying a reducing operation.
         Returns Optional with the result, if any, or None
         """
-        curr_iter = iter(self.iterable)
+        curr_iter = iter(self._iterable)
         try:
             if identity is None:
                 identity = next(curr_iter)
@@ -259,7 +259,7 @@ class BaseStream:
     def compare_with(self, other, comparator=None):
         """Compares current stream with another one based on a given comparator"""
         comparator = comparator or (lambda a, b: a == b)
-        left = iter(self.iterable)
+        left = iter(self._iterable)
         right = iter(other.iterable) if isinstance(other, BaseStream) else iter(other)
         sentinel = object()
         while True:
@@ -305,17 +305,17 @@ class BaseStream:
     @terminal
     def to_list(self):
         """Returns a list of the elements of the current stream"""
-        return list(self.iterable)
+        return list(self._iterable)
 
     @terminal
     def to_tuple(self):
         """Returns a tuple of the elements of the current stream"""
-        return tuple(self.iterable)
+        return tuple(self._iterable)
 
     @terminal
     def to_set(self):
         """Returns a set of the elements of the current stream"""
-        return set(self.iterable)
+        return set(self._iterable)
 
     @terminal
     def to_dict(self, collector=None, merger=None):
@@ -329,7 +329,7 @@ class BaseStream:
         E.g. lambda old, new: new
         """
         result = {}
-        source = (collector(i) for i in self.iterable) if collector else self.iterable
+        source = (collector(i) for i in self._iterable) if collector else self._iterable
         for item in source:
             k, v = self._unpack_dict_item(item)
             if k in result:
@@ -352,7 +352,7 @@ class BaseStream:
     @terminal
     def to_string(self, delimiter=", "):
         """Concatenates the elements of the Stream, separated by the specified delimiter"""
-        return delimiter.join(str(i) for i in self.iterable)
+        return delimiter.join(str(i) for i in self._iterable)
 
     @terminal
     def grouped_by(self, classifier=None, collector=None):
@@ -363,7 +363,7 @@ class BaseStream:
         """
         classifier = (lambda x: x) if classifier is None else classifier
         buckets = {}
-        for item in self.iterable:
+        for item in self._iterable:
             key = classifier(item)
             buckets.setdefault(key, []).append(item)
 

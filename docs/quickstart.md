@@ -498,6 +498,9 @@ Stream(["ABC", "D", "EF"]).round_robin().to_list()
 
 #### Querying files
 
+NB: <i>FileStream(path)</i> is a shortcut for <i>FileStream.process(path)</i>.
+<br>Use <i>process</i> to pass reading options, e.g. <i>format="json"</i>.
+
 - working with <i>json</i>, <i>toml</i>, <i>yaml</i>/<i>yml</i>, <i>xml</i>, <i>ini</i>/<i>cfg</i>, <i>pickle</i>/<i>pkl</i> files
   <br>NB: a <b>mapping root</b> (JSON/YAML object, etc.) is a stream of <i>DictItem</i> entries,
   <br>and a <b>sequence root</b> (JSON/YAML array) is a stream of plain elements (often dict records).

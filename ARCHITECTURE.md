@@ -77,7 +77,7 @@ flowchart LR
 
 ### Reading a file
 
-1. `FileStream(path)` checks the path, picks a reader by file extension, and parses the **whole file** into memory.
+1. `FileStream.process(path, **options)`, or `FileStream(path)` without options, checks the path, picks a reader by file extension, and parses the **whole file** into memory.
 2. If parsing fails, it tries other formats, then plain text (see [Choosing a format](#choosing-a-format)).
 3. The result becomes the iterable of an ordinary stream.
 
@@ -192,7 +192,16 @@ Operations that may find nothing (`find_first`, `max`, `reduce`, …) return an 
 
 ### Construction
 
-The file is loaded in `__new__`. `__init__` is empty and only gives the public constructor a simple signature, `FileStream(path)`. Reading options go through `FileStream.process(...)`, which calls `__new__` directly. Passing them to `FileStream(...)` raises `TypeError`.
+There are two ways to open a file:
+
+| Call | Options | Use |
+|---|---|---|
+| `FileStream.process(path, **options)` | `f_open`, `f_read`, `format`, `default_to_plain`, and format-specific ones such as `include_root` | preferred |
+| `FileStream(path)` | none, passing any raises `TypeError` | shortcut for `process(path)` |
+
+Without options both do the same, including the fallback to plain text for a broken file. Only `process` can turn that off, with `format`.
+
+The file is loaded in `__new__`, which `process` calls directly. `__init__` is empty and only gives the constructor its simple signature.
 
 ### Format tables
 
@@ -289,5 +298,5 @@ Check these before changing the code they concern.
 
 - **The whole file is loaded into memory.** There is no lazy reading.
 - **Loading a pickle file can run code from it.** Open only trusted ones.
-- **A broken file does not raise by default.** Malformed JSON is returned as lines of text. Use `process(path, format="json")` to get the error.
+- **A broken file does not raise by default.** `FileStream(path)` and `process(path)` return malformed JSON as lines of text. Use `process(path, format="json")` to get the error.
 - **Unknown keyword arguments of `process` and `save` are ignored** when the format does not list them.

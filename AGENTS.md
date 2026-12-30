@@ -34,7 +34,7 @@ from pyrio.fs import FileStream  # needs the fs extra
 | Side effects | `for_each`, `on_close`, `close` |
 | Itertools | every `itertools` function, with keyword arguments: `.batched(n=2)` |
 | Recipes | `sliding_window`, `grouper`, `partition`, `round_robin`, `unique`, `subslices`, `find_indices`, … |
-| Files | `FileStream(path)`, `FileStream.process(path, ...)`, `save(path, ...)` |
+| Files | `FileStream.process(path, **options)` (preferred), `FileStream(path)`, `save(path, ...)` |
 
 `view`, `take_nth`, `all_equal`, the itertools functions and the recipes exist only on `Stream`, not on `FileStream`.
 
@@ -61,8 +61,8 @@ Stream([3, 1, 2]).max().or_else(0)
 ## Rules for using files
 
 - Supported: json, toml, yaml, xml, ini, pickle, csv, tsv and plain text.
-- `FileStream(path)` takes only the path. Options go to `FileStream.process(path, f_open=..., f_read=..., format=...)`.
-- A file that cannot be parsed may come back as text lines instead of an error. Pass `format="json"` to `process` to get the error.
+- Prefer `FileStream.process(path, **options)`, with options such as `f_open`, `f_read` and `format`. `FileStream(path)` is a shortcut for `process(path)`: it reads the file the same way, but takes no options.
+- With both, a file that cannot be parsed may come back as text lines instead of an error. Only `process(path, format="json")` raises the error.
 - `save()` without a path overwrites the source file.
 - `materialize` controls what is saved. The default is a dict, so a stream of plain elements needs `materialize="list"`.
 - Never load a pickle file from an untrusted source.

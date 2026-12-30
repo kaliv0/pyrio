@@ -78,8 +78,7 @@ class StreamGenerator:
     @staticmethod
     def range(start, stop, step=1):
         """Yields values from start to stop with given step"""
-        for i in range(start, stop, step):
-            yield i
+        return iter(range(start, stop, step))
 
     @staticmethod
     def distinct(iterable, selector=None):

@@ -156,6 +156,11 @@ def test_for_each():
     assert f.getvalue() == "# ## ### #### "
 
 
+def test_from_range_invalid_step():
+    with pytest.raises(ValueError):
+        Stream.from_range(0, 3, 0)
+
+
 def test_enumerate():
     iterable = ["x", "y", "z"]
     assert Stream(iterable).enumerate().to_list() == [(0, "x"), (1, "y"), (2, "z")]
@@ -788,6 +793,15 @@ def test_compare_with_does_not_close_sized_peer():
     assert Stream([1, 2, 3]).compare_with(other)
     assert other._is_consumed is False
     assert other.map(lambda x: x * 10).to_list() == [10, 20, 30]
+
+
+def test_compare_with_consumed_stream():
+    other = Stream([1, 2, 3])
+    other.to_list()
+
+    with pytest.raises(IllegalStateError) as e:
+        Stream([1, 2, 3]).compare_with(other)
+    assert str(e.value) == "Stream object already consumed"
 
 
 def test_quantify():

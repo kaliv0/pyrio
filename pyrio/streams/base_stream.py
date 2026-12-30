@@ -7,6 +7,7 @@ from pyrio.exceptions import IllegalStateError, NoneTypeError, UnsupportedTypeEr
 from pyrio.iterators import StreamGenerator
 from pyrio.utils import DictItem, Optional
 
+NEGATIVE_COUNT = "{name} count cannot be negative"
 INVALID_NON_NUMBER_ELEMENTS = "Cannot apply '{op}()' on non-number elements"
 
 
@@ -124,28 +125,28 @@ class BaseStream:
     def skip(self, count):
         """Discards the first n elements of the stream and returns a new stream with the remaining ones"""
         if count < 0:
-            raise ValueError("Skip count cannot be negative")
+            raise ValueError(NEGATIVE_COUNT.format(name="Skip"))
         self.iterable = StreamGenerator.skip(self.iterable, count)
         return self
 
     def limit(self, count):
         """Returns a stream with the first n elements, or fewer if the underlying iterator ends sooner"""
         if count < 0:
-            raise ValueError("Limit count cannot be negative")
+            raise ValueError(NEGATIVE_COUNT.format(name="Limit"))
         self.iterable = StreamGenerator.limit(self.iterable, count)
         return self
 
     def head(self, count):
         """Alias for 'limit'"""
         if count < 0:
-            raise ValueError("Head count cannot be negative")
+            raise ValueError(NEGATIVE_COUNT.format(name="Head"))
         self.iterable = StreamGenerator.limit(self.iterable, count)
         return self
 
     def tail(self, count):
         """Returns a stream with the last n elements, or fewer if the underlying iterator ends sooner"""
         if count < 0:
-            raise ValueError("Tail count cannot be negative")
+            raise ValueError(NEGATIVE_COUNT.format(name="Tail"))
         self.iterable = StreamGenerator.tail(self.iterable, count)
         return self
 
@@ -256,9 +257,12 @@ class BaseStream:
     @terminal
     def compare_with(self, other, comparator=None):
         """Compares current stream with another one based on a given comparator"""
+        if isinstance(other, BaseStream):
+            raise_if_consumed(other)
+            other = other.iterable
         comparator = comparator or (lambda a, b: a == b)
         left = iter(self.iterable)
-        right = iter(other.iterable) if isinstance(other, BaseStream) else iter(other)
+        right = iter(other)
         sentinel = object()
         while True:
             a = next(left, sentinel)

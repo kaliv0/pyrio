@@ -1,9 +1,10 @@
 import itertools as it
 import operator
+from collections import deque
 
 import pytest
 
-from pyrio import Stream
+from pyrio import DictItem, Stream
 from pyrio.exceptions import IllegalStateError, MethodNotFoundError
 
 
@@ -26,6 +27,14 @@ def test_batched():
 
 def test_chain():
     assert Stream("ABC").chain(iterable="DEF").to_list() == list(it.chain("ABC", "DEF"))
+
+
+def test_itertools_chain_mapping():
+    assert (
+        Stream({"a": 1}).chain(iterable={"b": 2}).to_list()
+        == Stream({"a": 1}).concat({"b": 2}).to_list()
+        == [DictItem(key="a", value=1), DictItem(key="b", value=2)]
+    )
 
 
 def test_combinations():
@@ -66,6 +75,11 @@ def test_cycle():
     ]
 
 
+def test_cycle_unexpected_argument():
+    with pytest.raises(TypeError):
+        Stream([1, 2]).cycle(times=2)
+
+
 def test_itertools_dropwhile():
     coll = [1, 4, 6, 3, 8]
     predicate = lambda x: x < 5  # noqa
@@ -94,6 +108,16 @@ def test_itertools_islice():
     assert Stream(letters).islice(start=0, stop=None, step=2).to_list() == list(
         it.islice(letters, 0, None, 2)
     )
+
+
+def test_itertools_islice_by_name():
+    assert Stream("ABCD").islice(stop=3, start=1).to_list() == ["B", "C"]
+    assert Stream("ABCD").islice(start=2).to_list() == ["C", "D"]
+
+
+def test_itertools_islice_unexpected_argument():
+    with pytest.raises(TypeError):
+        Stream("ABCD").islice(a=1, b=3)
 
 
 def test_itertools_pairwise():
@@ -174,6 +198,14 @@ def test_repeat_func():
     assert Stream(args).repeat_func(operation=operation, times=times).to_list() == [6, 6, 6, 6]
 
 
+def test_repeat_func_without_end():
+    assert Stream([2, 3]).repeat_func(operator.mul).limit(3).to_list() == [6, 6, 6]
+
+
+def test_repeat_func_generator_source():
+    assert Stream(i for i in [2, 3]).repeat_func(operator.mul, times=2).to_list() == [6, 6]
+
+
 def test_ncycles():
     coll = {1, 2, 3}
     count = 2
@@ -236,6 +268,11 @@ def test_take_nth_negative_after_intermediate_ops():
 
 def test_take_nth_negative_from_range():
     assert Stream.from_range(0, 5).take_nth(-2).get() == 3
+
+
+def test_take_nth_negative_index_beyond_start():
+    assert Stream([1, 2]).take_nth(-3, default=0).get() == 0
+    assert Stream([1, 2]).take_nth(-3).is_empty()
 
 
 def test_all_equal():
@@ -331,6 +368,11 @@ def test_view_negative_from_range():
     assert Stream.from_range(0, 5).view(stop=-2).to_list() == [0, 1, 2]
 
 
+def test_view_negative_beyond_start():
+    assert Stream([1, 2]).view(-5).to_list() == [1, 2]
+    assert Stream([1, 2]).view(0, -5).to_list() == []
+
+
 # ### sliding window ###
 def test_sliding_window():
     assert Stream("ABCDEFG").sliding_window(4).to_list() == [
@@ -396,6 +438,10 @@ def test_subslices_after_intermediate_ops():
     assert Stream("ABCD").filter(lambda x: True).subslices().to_list() == expected
 
 
+def test_subslices_deque():
+    assert Stream(deque([1, 2])).subslices().to_list() == [[1], [1, 2], [2]]
+
+
 def test_partition():
     assert Stream(range(10)).partition(lambda x: x % 2 != 0).map(lambda x: list(x)).to_list() == [
         [1, 3, 5, 7, 9],
@@ -452,6 +498,13 @@ def test_grouper_ignore():
         ("A", "B", "C"),
         ("D", "E", "F"),
     ]
+
+
+@pytest.mark.parametrize("n", [0, -1])
+def test_grouper_invalid_count(n):
+    with pytest.raises(ValueError) as e:
+        Stream("ABCD").grouper(n)
+    assert str(e.value) == "Group size must be at least 1"
 
 
 def test_grouper_invalid_incomplete_flag():
@@ -534,6 +587,11 @@ def test_find_indices_custom_start():
 
 def test_find_indices_custom_stop():
     assert Stream("AABCADEAF").find_indices(value="A", stop=5).to_list() == [0, 1, 4]
+
+
+def test_find_indices_invalid_start():
+    with pytest.raises(ValueError):
+        Stream("AABCADEAF").find_indices("A", start=-1)
 
 
 def test_integrate_handles_missing_signature(monkeypatch):

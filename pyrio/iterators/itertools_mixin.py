@@ -1,12 +1,15 @@
 import itertools as it
 import operator
 from collections import deque
+from collections.abc import Sequence
 from functools import wraps
 from inspect import signature
 
-from pyrio.decorators import handle_consumed, pre_call, raise_if_consumed, terminal
+from pyrio.decorators import handle_consumed, map_dict_items, pre_call, raise_if_consumed, terminal
 from pyrio.exceptions import MethodNotFoundError
 from pyrio.utils import Optional
+
+INVALID_SIZE = "{name} size must be at least {n}"
 
 
 @pre_call(handle_consumed)
@@ -32,7 +35,13 @@ class ItertoolsMixin:
     def _integrate(self, it_func, **kwargs):
         # itetools API's are a complete mess - let's try to tackle it here
         match it_func.__name__:
-            case "islice" | "repeat" | "tee" | "chain":
+            case "islice":
+                args = [kwargs.pop(name, None) for name in ("start", "stop", "step")]
+                # islice rejects any other names left in kwargs
+                self.iterable = it_func(self.iterable, *args, **kwargs)
+            case "chain":
+                self.iterable = map_dict_items(it_func)(self.iterable, *kwargs.values())
+            case "repeat" | "tee":
                 self.iterable = it_func(self.iterable, *kwargs.values())
             case "dropwhile" | "filterfalse" | "starmap" | "takewhile":
                 self.iterable = it_func(*kwargs.values(), self.iterable)
@@ -46,7 +55,8 @@ class ItertoolsMixin:
 
                 # only iterable as arg
                 if len(parameters) == 1 and "iterable" in parameters:
-                    self.iterable = it_func(self.iterable)
+                    # NB: pass extra unnecessary **kwargs so we raise proper Exception
+                    self.iterable = it_func(self.iterable, **kwargs)
                 # all kwargs
                 else:
                     if sequence := next((name for name in {"iterable", "data"} if name in parameters), None):
@@ -64,7 +74,8 @@ class ItertoolsMixin:
 
     def repeat_func(self, operation, times=None):
         """Repeats calls to func with specified arguments"""
-        self.iterable = it.starmap(operation, it.repeat(self.iterable, times=times))
+        args = tuple(self.iterable)
+        self.iterable = it.starmap(operation, it.repeat(args) if times is None else it.repeat(args, times))
         return self
 
     def ncycles(self, count=0):
@@ -92,7 +103,8 @@ class ItertoolsMixin:
         """Returns Optional with the nth element of the stream or a default value"""
         if idx < 0:
             self._ensure_sized()
-            idx = len(self.iterable) + idx
+            if (idx := len(self.iterable) + idx) < 0:
+                return Optional.of_nullable(default)
         return Optional.of_nullable(next(it.islice(self.iterable, idx, None), default))
 
     def view(self, start=0, stop=None, step=None):
@@ -106,9 +118,9 @@ class ItertoolsMixin:
             self._ensure_sized()
             length = len(self.iterable)
             if negative_start:
-                start = length + start
+                start = max(length + start, 0)
             if negative_stop:
-                stop = length + stop
+                stop = max(length + stop, 0)
 
         self.iterable = it.islice(self.iterable, start, stop, step)
         return self
@@ -153,7 +165,7 @@ class ItertoolsMixin:
     def sliding_window(self, n):
         """Collects data into overlapping fixed-length chunks or blocks"""
         if n < 1:
-            raise ValueError("Window size must be at least 1")
+            raise ValueError(INVALID_SIZE.format(name="Window", n=1))
         self.iterable = self._sliding_window(self.iterable, n)
         return self
 
@@ -167,6 +179,8 @@ class ItertoolsMixin:
 
     def grouper(self, n, *, incomplete="fill", fill_value=None):
         """Collects data into non-overlapping fixed-length chunks or blocks"""
+        if n < 1:
+            raise ValueError(INVALID_SIZE.format(name="Group", n=1))
         self.iterable = self._grouper(n, incomplete, fill_value)
         return self
 
@@ -209,19 +223,18 @@ class ItertoolsMixin:
 
     def subslices(self):
         """Returns all contiguous non-empty sub-slices"""
-        self._ensure_sized()
+        if not isinstance(self.iterable, Sequence) or isinstance(self.iterable, deque):
+            # deque is a Sequence, but cannot be sliced
+            self.iterable = list(self.iterable)
         slices = it.starmap(slice, it.combinations(range(len(self.iterable) + 1), 2))
         self.iterable = map(operator.getitem, it.repeat(self.iterable), slices)  # noqa
         return self
 
     def find_indices(self, value, start=0, stop=None):
         """Returns indices where a value occurs in a sequence or iterable"""
-        self.iterable = self._find_indices(self.iterable, value, start, stop)
+        self.iterable = (
+            idx
+            for idx, element in enumerate(it.islice(self.iterable, start, stop), start)
+            if element is value or element == value
+        )
         return self
-
-    @staticmethod
-    def _find_indices(iterable, value, start=0, stop=None):
-        iterator = it.islice(iterable, start, stop)
-        for i, element in enumerate(iterator, start):
-            if element is value or element == value:
-                yield i

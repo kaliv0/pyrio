@@ -10,7 +10,7 @@ from secrets import token_hex
 
 from aldict import AliasDict
 
-from pyrio.decorators import handle_consumed, pre_call, terminal
+from pyrio.decorators import handle_consumed, pre_call, raise_if_consumed, terminal
 from pyrio.exceptions import IllegalStateError, NoneTypeError, UnknownSuffixError, UnsupportedFormatError
 from pyrio.streams import BaseStream, Stream
 from pyrio.utils import DictItem
@@ -460,7 +460,8 @@ class FileStream(BaseStream):
 
     def __repr__(self):
         try:
-            n = len(self.iterable)
+            raise_if_consumed(self)
+            n = len(self._iterable)
         except (TypeError, IllegalStateError):
             count = ""
         else:

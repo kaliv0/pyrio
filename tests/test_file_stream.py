@@ -1554,7 +1554,7 @@ def test_pickle_malformed(tmp_file_dir):
         ),
         (
             lambda: FileStream(_build_input_path("flat", "foo", ".json")),
-            lambda s: {item.key.upper(): item.value for item in s.iterable},
+            lambda s: {item.key.upper(): item.value for item in s},
             {"ABC": "xyz", "QWERTY": 42},
         ),
     ],

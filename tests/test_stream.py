@@ -423,7 +423,7 @@ def test_distinct_with_selector_for_multiple_properties(Bar):
 
 
 def test_len_sized_collection():
-    # hits len(self.iterable) fast path
+    # hits len(self._iterable) fast path
     assert Stream([1, 2, 3, 4]).len() == 4
     assert Stream.of(1, 2, 3).len() == 3
 
@@ -651,12 +651,13 @@ def test_len_marks_stream_consumed():
         stream.to_list()
 
 
-def test_reading_iterable_of_consumed_stream():
+def test_closing_stream_before_iterator_is_read():
     stream = Stream([1, 2, 3])
-    stream.to_list()
+    iterator = iter(stream)
+    stream.close()
 
     with pytest.raises(IllegalStateError) as e:
-        stream.iterable  # noqa
+        next(iterator)
     assert str(e.value) == "Stream object already consumed"
 
 

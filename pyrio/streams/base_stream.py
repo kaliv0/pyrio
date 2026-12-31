@@ -25,20 +25,14 @@ class BaseStream:
         self._on_close_handlers = []
 
     def __iter__(self):
-        raise_if_consumed(self)
-
         def gen():
             try:
-                yield from self.iterable
+                raise_if_consumed(self)
+                yield from self._iterable
             finally:
                 self.close()
 
         return gen()
-
-    @property
-    def iterable(self):
-        raise_if_consumed(self)
-        return self._iterable
 
     def concat(self, *streams):
         """Concatenates several streams together or adds new streams/collections to the current one"""

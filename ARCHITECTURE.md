@@ -30,7 +30,6 @@ classDiagram
     BaseStream ..> DictItem : maps dict entries to
 
     class BaseStream {
-        iterable
         filter() map() sort() ...
         to_list() reduce() ...
         on_close() close()
@@ -121,9 +120,9 @@ Two decorators in `decorators/handler.py` work together:
 - **`@pre_call(handle_consumed)`** on a class wraps each public instance method defined in it. The wrapper raises `IllegalStateError` if the stream is closed.
 - **`@terminal`** on a method marks it as terminal. For these, the wrapper also calls `close()` in a `finally` block.
 
-`pre_call` skips names that start with `_`, classmethods, staticmethods and properties. It also skips `close`, which must be safe to call twice. `__iter__`, the itertools wrapper in `__getattr__` and the `iterable` property therefore call `raise_if_consumed` themselves.
+`pre_call` skips names that start with `_`, classmethods, staticmethods and properties. It also skips `close`, which must be safe to call twice. `__iter__`, `__repr__` and the itertools wrapper in `__getattr__` therefore call `raise_if_consumed` themselves. `__iter__` does it when the first element is read, because the stream may be closed after `iter()` is called.
 
-Stream methods read `self._iterable`, so each call is checked only once, by the wrapper. The `iterable` property is for access from outside. It is read-only, and checks on every read.
+Stream methods read `self._iterable`, so each call is checked only once, by the wrapper. The source is not exposed to users, who read a stream by looping over it.
 
 `pre_call` only sees methods defined in the class it decorates, so every class in the hierarchy that adds operations needs it.
 

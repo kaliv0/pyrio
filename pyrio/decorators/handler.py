@@ -22,24 +22,17 @@ def pre_call(function_decorator):
 
 def handle_consumed(func):
     """Block ops on consumed streams, auto-close after @terminal methods."""
+    should_close = is_terminal(func)
 
     @wraps(func)
     def wrapper(self, *args, **kwargs):
-        from pyrio.streams.base_stream import BaseStream
-
-        if not isinstance(self, BaseStream):
-            return func(self, *args, **kwargs)  # pragma: no cover
-
         raise_if_consumed(self)
-        if not is_terminal(func):
-            return func(self, *args, **kwargs)
-
         try:
             return func(self, *args, **kwargs)
         finally:
-            self.close()
+            if should_close:
+                self.close()
 
-    wrapper._terminal = is_terminal(func)
     return wrapper
 
 

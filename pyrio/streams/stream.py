@@ -1,5 +1,7 @@
 import itertools
 
+from pyrio.decorators import raise_if_consumed
+from pyrio.exceptions import IllegalStateError
 from pyrio.iterators import ItertoolsMixin, StreamGenerator
 from pyrio.streams import BaseStream
 
@@ -47,12 +49,12 @@ class Stream(BaseStream, ItertoolsMixin):
     def __repr__(self):
         REPR_MAX_ITEMS = 5
 
-        items = self.iterable
         try:
-            n = len(items)
-        except TypeError:
-            # don't walk generators
+            raise_if_consumed(self)
+            n = len(self._iterable)
+        except (TypeError, IllegalStateError):
+            # don't walk generators or fail on consumed streams
             return super().__repr__()
 
-        preview = ", ".join(str(i) for i in itertools.islice(items, REPR_MAX_ITEMS))
+        preview = ", ".join(str(i) for i in itertools.islice(self._iterable, REPR_MAX_ITEMS))
         return f"{self.__class__.__name__}.of({f'{preview}, ...' if n > REPR_MAX_ITEMS else preview})"

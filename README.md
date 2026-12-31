@@ -87,7 +87,7 @@ Stream([1, 2, 3]).concat([5, 6]).to_list()
   <br>(prepend new stream/iterable to the current one)
 
 ```python
-Stream([2, 3, 4]).prepend(0, 1).to_list()
+Stream([2, 3, 4]).prepend([0, 1]).to_list()
 Stream.of(3, 4, 5).prepend(Stream.of([0, 1], 2)).to_list()
 ```
 
@@ -129,10 +129,16 @@ Stream([[1, 2], [3, 4], [5]]).flat_map(lambda x: Stream(x)).to_list()
 ```
 
 - flatten
+  <br>(flattens all nested levels, or only the first <i>max_depth</i> ones if provided)
 
 ```python
 Stream([[1, 2], [3, 4], [5]]).flatten().to_list()
 # [1, 2, 3, 4, 5]
+```
+
+```python
+Stream([1, [2, [3, [4]]]]).flatten(max_depth=1).to_list()
+# [1, 2, [3, [4]]]
 ```
 
 - reduce
@@ -244,7 +250,7 @@ Stream.of(1, 2, 3, 5, 6, 7, 2).drop_while(lambda x: x < 5).to_list()
 
 - reverse
   <br>(sorts the elements of the current stream in reverse order,
-  <br>alias for <i>'sort(collector, reverse=True)'</i>)
+  <br>alias for <i>'sort(comparator, reverse=True)'</i>)
 
 ```python
 (Stream.of((3, 30), (2, 30), (2, 20), (1, 20), (1, 10))
@@ -335,12 +341,12 @@ Stream(first_dict).concat(Stream(second_dict)).to_dict()
 
 ```python
 Stream({"a": 1, "b": [2, 3]}).to_string()
-# "Stream(DictItem(key=a, value=1), DictItem(key=b, value=[2, 3]))"
+# "DictItem(key='a', value=1), DictItem(key='b', value=[2, 3])"
 ```
 
 ```python
 Stream({"a": 1, "b": [2, 3]}).map(lambda x: {x.key: x.value}).to_string(delimiter=" | ")
-# "Stream({'a': 1} | {'b': [2, 3]})"
+# "{'a': 1} | {'b': [2, 3]}"
 ```
 
 - alternative for working with collectors is using the <i>collect</i> method
@@ -356,13 +362,13 @@ Stream.of("x", "y", "z").collect(str, str_delimiter="->")
 - grouping
 
 ```python
-Stream("AAAABBBCCD").group_by(collector=lambda key, grouper: (key, len(grouper)))
+Stream("AAAABBBCCD").grouped_by(collector=lambda key, grouper: (key, len(grouper)))
 # {"A": 4, "B": 3, "C": 2, "D": 1}
 ```
 
 ```python
 coll = [Foo("fizz", 1), Foo("fizz", 2), Foo("fizz", 3), Foo("buzz", 2), Foo("buzz", 3), Foo("buzz", 4), Foo("buzz", 5)]
-Stream(coll).group_by(
+Stream(coll).grouped_by(
     classifier=lambda obj: obj.name,
     collector=lambda key, grouper: (key, [(obj.name, obj.num) for obj in list(grouper)]))
 # {"fizz": [("fizz", 1), ("fizz", 2), ("fizz", 3)],
@@ -417,14 +423,6 @@ Stream.of(1, 2, 3, 4, 5).average().get()
 
 ```python
 Stream.of(1, 2, 3, 4).filter(lambda x: x % 2 == 0).find_first().get()
-```
-
-- find_any
-  <br>(search for an element of the stream that satisfies a predicate,
-  returns an Optional with some of the found values, if any, or None)
-
-```python
-Stream.of(1, 2, 3, 4).filter(lambda x: x % 2 == 0).find_any().get()
 ```
 
 - any_match
@@ -519,6 +517,9 @@ Stream(["ABC", "D", "EF"]).round_robin().to_list()
 
 #### Querying files
 
+NB: <i>FileStream(path)</i> is a shortcut for <i>FileStream.process(path)</i>.
+<br>Use <i>process</i> to pass reading options, e.g. <i>format="json"</i>.
+
 - working with <i>json</i>, <i>toml</i>, <i>yaml</i>/<i>yml</i>, <i>xml</i>, <i>ini</i>/<i>cfg</i>, <i>pickle</i>/<i>pkl</i> files
   <br>NB: a <b>mapping root</b> (JSON/YAML object, etc.) is a stream of <i>DictItem</i> entries,
   <br>and a <b>sequence root</b> (JSON/YAML array) is a stream of plain elements (often dict records).
@@ -570,7 +571,7 @@ You could query nested mappings via <i>entries()</i> (or <i>Stream(x.value)</i>)
 ```
 
 - reading <i>plain text</i>
-  <br>(known plain suffixes like <i>.txt</i>/<i>.log</i>/<i>.md</i>, or as fallback when a structured parse fails)
+  <br>(known plain suffixes like <i>.txt</i>/<i>.log</i>/<i>.md</i>, or files with unknown extension that are not <i>json</i>/<i>toml</i>/<i>xml</i>)
 
 ```python
 (FileStream("path/to/lorem/ipsum")
@@ -585,23 +586,24 @@ You could query nested mappings via <i>entries()</i> (or <i>Stream(x.value)</i>)
 #  7: "qui officia deserunt mollit anim id est laborum."}
 ```
 
-NB: if the extension-based parse fails, FileStream sniffs <i>json</i>/<i>toml</i>/<i>xml</i>, then falls back to plain text.
-<br>Pass <i>default_to_plain=True</i> to skip sniffing and go straight to plain.
+NB: FileStream raises an error (e.g. <i>JSONDecodeError</i>) if a file with a known extension cannot be parsed.
+<br>If the extension is unknown, FileStream sniffs <i>json</i>/<i>toml</i>/<i>xml</i>, then falls back to plain text.
+<br>Pass <i>default_to_plain=True</i> to skip sniffing and to read broken files as plain text.
 
 ```python
-# JSON content saved as .toml → sniffed as JSON
-FileStream("path/to/mislabeled.toml").map(lambda x: x.key).to_list()
+# JSON content with unknown extension → sniffed as JSON
+FileStream("path/to/data.foo").map(lambda x: x.key).to_list()
 # ["abc", "qwerty"]
 
 # same file, skip sniff → plain lines
-FileStream.process("path/to/mislabeled.toml", default_to_plain=True).to_list()
+FileStream.process("path/to/data.foo", default_to_plain=True).to_list()
 # ['{\n', '  "abc": "xyz",\n', ...]
 ```
 
 - reading a file with <i>process()</i> method
   - use extra <i>f_open</i> options (for the underlying <i>open file</i> function)
   - <i>f_read</i> (options for the format loader - usually forwarded to the underlying library, e.g. tomllib/json - some formats also accept pyrio-specific options, see XML / INI below)
-  - <i>format</i> forces a file reader (bare or dotted, e.g. <i>'yaml'</i> / <i>'.yaml'</i>) regardless of path suffix (sniffing is skipped) - on failure raises unless <i>default_to_plain=True</i>
+  - <i>format</i> forces a file reader (bare or dotted, e.g. <i>'yaml'</i> / <i>'.yaml'</i>) regardless of path suffix (e.g. for JSON content saved as <i>.toml</i>) - on failure raises unless <i>default_to_plain=True</i>
 
 ```python
 from decimal import Decimal
@@ -667,16 +669,25 @@ FileStream("path/to/file.json").concat(in_memory_dict).save()
 ```
 
 NB: if while updating the file something goes wrong, the original content will be restored/preserved
+<br>File permissions are kept, symlinks are followed and saving to a read-only file raises <i>PermissionError</i>
 
 - handle null values
   <br>(pass <i>null_handler</i> function to replace null values)
 
 ```python
-FileStream("path/to/test.toml").save(null_handler=DictItem.replace_null("N/A"))
+FileStream("path/to/file.json").save(
+    "path/to/test.toml",
+    null_handler=DictItem.replace_null("Unknown", recursive=True),
+)
 ```
 
 NB: useful for writing <i>.toml</i> files which don't allow None values
-<br>(toml save() also applies this default when no <i>null_handler</i> is passed)
+<br>(toml save() replaces all None values with <i>"N/A"</i> when no <i>null_handler</i> is passed)
+<br><i>replace_null</i> replaces None elements and None values in DictItems and <i>(key, value)</i> pairs,
+<br>pass <i>recursive=True</i> to replace nested ones too, e.g. in rows of <i>.csv</i> files
+
+NB: <i>.yaml</i> files keep the order of the stream (pass <i>f_write={"sort_keys": True}</i> to sort by key),
+<br>and saving types unknown to <i>safe YAML</i> (e.g. <i>Decimal</i> or custom classes) raises an error
 
 - passing advanced <i>file open</i> and <i>write</i> options
   <br>similarly to the <i>process</i> method you could provide
@@ -692,7 +703,9 @@ FileStream("path/to/file.json").concat(in_memory_dict).save(
 ```
 
 E.g. to <i>append</i> to existing file pass <i>f_open={"mode": "a"}</i> to the <i>save()</i> method.
-<br>NB: By default saving <i>plain text</i> uses <i>"\n"</i> as <i>delimiter</i> between items,
+<br>Only <i>"w"</i> and <i>"a"</i> modes are supported (also <i>"wb"</i>, <i>"a+"</i> etc.), and <i>.json</i>, <i>.xml</i> and <i>.pickle</i> files cannot be appended to.
+<br>Appending to <i>.csv</i>/<i>.tsv</i> doesn't repeat the header, so the columns must be in the same order as in the file.
+<br>NB: By default saving <i>plain text</i> uses <i>"\n"</i> as <i>delimiter</i> between items (unless they already end with one),
 <br>you can pass <i>custom delimiter</i> using <i>f_write</i>
 
 ```python
@@ -830,7 +843,7 @@ def climbing_stairs(n: int) -> int:
 
 ```python
 def top_k_frequent(nums: list[int], k: int) -> set[int]:
-    counts = Stream(nums).group_by(collector=lambda key, group: (key, len(group)))
+    counts = Stream(nums).grouped_by(collector=lambda key, group: (key, len(group)))
     return (
         Stream(counts)
         .sort(DictItem.value_of, reverse=True)

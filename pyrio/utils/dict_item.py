@@ -39,9 +39,41 @@ class DictItem:
         return DictItem(self._key, value)
 
     @staticmethod
-    def replace_null(default):
-        """Return a handler that replaces None values with given default."""
-        return lambda item: item.with_value(default) if item._value is None else item
+    def replace_null(default, *, recursive=False):
+        """
+        Return a handler that replaces None elements and None values in DictItems and (key, value) pairs
+        with given default.
+
+        If 'recursive' is True, replaces None at every level,
+        including nested dicts, lists, tuples, sets and frozensets.
+        """
+
+        def recursive_handler(item):
+            match item:
+                case None:
+                    return default
+                case DictItem():
+                    return item.with_value(recursive_handler(item._value))
+                case Mapping():
+                    return {k: recursive_handler(v) for k, v in item.items()}
+                case tuple() if hasattr(item, "_make"):  # namedtuple
+                    return item._make(recursive_handler(i) for i in item)
+                case list() | tuple() | set() | frozenset():
+                    return type(item)(recursive_handler(i) for i in item)
+            return item
+
+        def handler(item):
+            match item:
+                case None:
+                    return default
+                case DictItem(_value=None):
+                    return item.with_value(default)
+                case tuple((key, None)):
+                    # namedtuple vs standard one
+                    return item._make((key, default)) if hasattr(item, "_make") else (key, default)
+            return item
+
+        return recursive_handler if recursive else handler
 
     def entries(self):
         """
@@ -72,7 +104,7 @@ class DictItem:
 
     def __eq__(self, other):
         if not isinstance(other, DictItem):
-            raise TypeError(f"{other} is not a DictItem")
+            return NotImplemented
         return self._key == other._key and self._value == other._value  # noqa
 
     def __hash__(self):

@@ -42,13 +42,13 @@ class StreamGenerator:
             yield from mapper(i)
 
     @classmethod
-    def flatten(cls, iterable):
-        """Recursively flattens nested iterables into a single sequence"""
+    def flatten(cls, iterable, max_depth=None):
+        """Recursively flattens nested iterables, up to max_depth levels if given"""
         for i in iterable:
-            if isinstance(i, str) or not isinstance(i, Iterable):
+            if max_depth == 0 or isinstance(i, str) or not isinstance(i, Iterable):
                 yield i
             else:
-                yield from cls.flatten(i)
+                yield from cls.flatten(i, None if max_depth is None else max_depth - 1)
 
     @staticmethod
     def peek(iterable, operation):
@@ -78,8 +78,7 @@ class StreamGenerator:
     @staticmethod
     def range(start, stop, step=1):
         """Yields values from start to stop with given step"""
-        for i in range(start, stop, step):
-            yield i
+        return iter(range(start, stop, step))
 
     @staticmethod
     def distinct(iterable, selector=None):

@@ -156,6 +156,11 @@ def test_for_each():
     assert f.getvalue() == "# ## ### #### "
 
 
+def test_from_range_invalid_step():
+    with pytest.raises(ValueError):
+        Stream.from_range(0, 3, 0)
+
+
 def test_enumerate():
     iterable = ["x", "y", "z"]
     assert Stream(iterable).enumerate().to_list() == [(0, "x"), (1, "y"), (2, "z")]
@@ -366,6 +371,26 @@ def test_flatten_strings():
     assert Stream([["abc"], "x", "y", "z"]).flatten().to_list() == ["abc", "x", "y", "z"]
 
 
+@pytest.mark.parametrize(
+    "max_depth, expected",
+    [
+        (0, [1, [2, [3, [4]]]]),
+        (1, [1, 2, [3, [4]]]),
+        (2, [1, 2, 3, [4]]),
+        (10, [1, 2, 3, 4]),
+        (None, [1, 2, 3, 4]),
+    ],
+)
+def test_flatten_max_depth(max_depth, expected):
+    assert Stream([1, [2, [3, [4]]]]).flatten(max_depth).to_list() == expected
+
+
+def test_flatten_negative_max_depth():
+    with pytest.raises(ValueError) as e:
+        Stream([[1]]).flatten(max_depth=-1)
+    assert str(e.value) == "Flatten depth cannot be negative"
+
+
 # ### ###
 def test_distinct():
     assert Stream([1, 1, 2, 2, 2, 3]).distinct().to_list() == [1, 2, 3]
@@ -398,7 +423,7 @@ def test_distinct_with_selector_for_multiple_properties(Bar):
 
 
 def test_len_sized_collection():
-    # hits len(self.iterable) fast path
+    # hits len(self._iterable) fast path
     assert Stream([1, 2, 3, 4]).len() == 4
     assert Stream.of(1, 2, 3).len() == 3
 
@@ -626,6 +651,16 @@ def test_len_marks_stream_consumed():
         stream.to_list()
 
 
+def test_closing_stream_before_iterator_is_read():
+    stream = Stream([1, 2, 3])
+    iterator = iter(stream)
+    stream.close()
+
+    with pytest.raises(IllegalStateError) as e:
+        next(iterator)
+    assert str(e.value) == "Stream object already consumed"
+
+
 def test_stream_close():
     stream = Stream.of(1, 2, 3)
     assert stream._is_consumed is False
@@ -783,11 +818,24 @@ def test_compare_with_custom_key(Foo):
     assert Stream([fizz, buzz]).compare_with(Stream([buzz]), comparator) is False
 
 
-def test_compare_with_does_not_close_sized_peer():
+def test_compare_with_closes_other_stream():
     other = Stream([1, 2, 3])
     assert Stream([1, 2, 3]).compare_with(other)
-    assert other._is_consumed is False
-    assert other.map(lambda x: x * 10).to_list() == [10, 20, 30]
+    assert other._is_consumed
+
+    # stops at the first difference
+    other = Stream([1, 2, 3])
+    assert Stream([5, 2, 3]).compare_with(other) is False
+    assert other._is_consumed
+
+
+def test_compare_with_consumed_stream():
+    other = Stream([1, 2, 3])
+    other.to_list()
+
+    with pytest.raises(IllegalStateError) as e:
+        Stream([1, 2, 3]).compare_with(other)
+    assert str(e.value) == "Stream object already consumed"
 
 
 def test_quantify():
@@ -1152,6 +1200,12 @@ def test_repr_empty_stream():
 
 def test_repr_unsized_iterable_falls_back_to_base():
     assert repr(Stream(i for i in range(3))) == "Stream.of(<iterable>)"
+
+
+def test_repr_consumed_stream():
+    stream = Stream([1, 2, 3])
+    stream.close()
+    assert repr(stream) == "Stream.of(<iterable>)"
 
 
 def test_repr_truncation_does_not_consume_stream(Flag):

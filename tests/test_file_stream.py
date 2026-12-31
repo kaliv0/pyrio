@@ -1,6 +1,8 @@
+import configparser
 import csv
 import importlib
 import json
+import os
 import pickle
 import shutil
 import sys
@@ -8,6 +10,7 @@ import tomllib
 from collections import UserDict
 from decimal import Decimal
 from pathlib import Path
+from xml.parsers.expat import ExpatError
 
 import pytest
 import yaml
@@ -409,6 +412,13 @@ def test_file_stream_repr_empty_file():
 def test_file_stream_repr_without_count_when_unsized():
     path = _build_input_path("flat", "foo", ".json")
     assert repr(FileStream(path).map(lambda x: x.key)) == f"FileStream.of({path!r})"
+
+
+def test_file_stream_repr_consumed():
+    path = _build_input_path("flat", "foo", ".json")
+    stream = FileStream(path)
+    stream.close()
+    assert repr(stream) == f"FileStream.of({path!r})"
 
 
 def test_file_stream_repr_does_not_consume(Flag):
@@ -954,37 +964,87 @@ def test_read_unicode(suffix, keys):
         (".ini", ["[broken\n", "no closing\n"]),
     ],
 )
-@pytest.mark.parametrize("default_to_plain", [False, True])
-def test_malformed_falls_back_to_plain_text(suffix, expected, default_to_plain):
+def test_malformed_default_to_plain(suffix, expected):
     path = _build_input_path("options", "malformed", suffix)
-    assert FileStream.process(path, default_to_plain=default_to_plain).to_list() == expected
+    assert FileStream.process(path, default_to_plain=True).to_list() == expected
 
 
-def test_dsv_csv_error_falls_back_to_plain(tmp_file_dir):
+@pytest.mark.parametrize(
+    "suffix, error",
+    [
+        (".json", json.JSONDecodeError),
+        (".yaml", yaml.YAMLError),
+        (".xml", ExpatError),
+        (".toml", tomllib.TOMLDecodeError),
+        (".ini", configparser.Error),
+    ],
+)
+def test_malformed_raises(suffix, error):
+    with pytest.raises(error):
+        FileStream(_build_input_path("options", "malformed", suffix))
+
+
+@pytest.mark.parametrize("content", ["", "\n", "# note\n"])
+@pytest.mark.parametrize("suffix, error", [(".json", json.JSONDecodeError), (".xml", ExpatError)])
+def test_blank_file_raises_if_not_valid(tmp_file_dir, suffix, error, content):
+    path = tmp_file_dir / f"blank{suffix}"
+    path.write_text(content)
+    with pytest.raises(error):
+        FileStream(path)
+
+
+@pytest.mark.parametrize("content", ["", "\n", "# note\n"])
+@pytest.mark.parametrize("suffix", [".toml", ".yaml", ".ini"])
+def test_blank_file_is_empty_if_valid(tmp_file_dir, suffix, content):
+    path = tmp_file_dir / f"blank{suffix}"
+    path.write_text(content)
+    assert FileStream(path).to_list() == []
+    FileStream(path).concat({"a": {"b": "c"}}).save()
+    assert FileStream(path).to_dict() == {"a": {"b": "c"}}
+
+
+def test_blank_yaml_with_parse_float(tmp_file_dir):
+    path = tmp_file_dir / "blank_float.yaml"
+    path.write_text("")
+    assert FileStream.process(path, f_read={"parse_float": Decimal}).to_list() == []
+
+
+def test_ini_duplicates_default_to_plain(tmp_file_dir):
+    path = tmp_file_dir / "duplicates.ini"
+    path.write_text("[a]\nb=1\nb=2\n")
+    with pytest.raises(configparser.DuplicateOptionError):
+        FileStream(path)
+    assert FileStream.process(path, default_to_plain=True).to_list() == ["[a]\n", "b=1\n", "b=2\n"]
+
+
+def test_dsv_csv_error(tmp_file_dir):
     class Strict(csv.excel):
         strict = True
 
     path = tmp_file_dir / "bad.csv"
     path.write_text('a,b\n"unclosed,2\n')
-    # sniff must not forward CSV-only f_read (dialect) to json/toml/etc.
-    assert FileStream.process(path, f_read={"dialect": Strict}).to_list() == [
+    with pytest.raises(csv.Error):
+        FileStream.process(path, f_read={"dialect": Strict})
+    assert FileStream.process(path, f_read={"dialect": Strict}, default_to_plain=True).to_list() == [
         "a,b\n",
         '"unclosed,2\n',
     ]
 
 
-def test_sniff_recovers_json_content_with_wrong_extension(tmp_file_dir):
+def test_known_extension_is_not_sniffed(tmp_file_dir):
     path = tmp_file_dir / "mislabeled.toml"
     path.write_text(Path(_build_input_path("flat", "foo", ".json")).read_text())
 
-    assert FileStream(path).map(lambda x: f"{x.key}=>{x.value}").to_tuple() == (
+    with pytest.raises(tomllib.TOMLDecodeError):
+        FileStream(path)
+    assert FileStream.process(path, format="json").map(lambda x: f"{x.key}=>{x.value}").to_tuple() == (
         "abc=>xyz",
         "qwerty=>42",
     )
 
 
-def test_sniff_recovers_xml_content_with_wrong_extension(tmp_file_dir):
-    path = tmp_file_dir / "mislabeled.json"
+def test_sniff_unknown_extension_recovers_xml(tmp_file_dir):
+    path = tmp_file_dir / "image.svg"
     path.write_bytes(Path(_build_input_path("flat", "foo", ".xml")).read_bytes())
 
     assert FileStream(path).map(lambda x: f"{x.key}=>{x.value}").to_tuple() == (
@@ -1166,6 +1226,256 @@ def test_atomic_write_cleanup_on_serialization_error(tmp_file_dir):
     assert source_path.read_text() == original
 
 
+@pytest.mark.parametrize("mode", ["a", "at", "a+"])
+def test_append_modes_keep_content(tmp_file_dir, mode):
+    path = tmp_file_dir / "append.txt"
+    path.write_text("old\n")
+    FileStream(path).map(lambda _: "new").save(f_open={"mode": mode})
+    assert path.read_text() == "old\nnew"
+
+
+@pytest.mark.parametrize("mode", ["r+", "x"])
+def test_save_unsupported_mode_raises(tmp_file_dir, mode):
+    path = tmp_file_dir / "mode.txt"
+    path.write_text("old")
+    with pytest.raises(ValueError, match="Unsupported mode for saving"):
+        FileStream(path).save(f_open={"mode": mode})
+    assert path.read_text() == "old"
+
+
+@pytest.mark.parametrize("suffix", [".json", ".xml", ".pickle", ".pkl"])
+def test_append_raises_if_format_does_not_support_it(tmp_file_dir, suffix):
+    # e.g. appending to JSON would give {"a": 1}{"b": 2}, which cannot be read back
+    path = tmp_file_dir / f"append{suffix}"
+    FileStream(_build_input_path("flat", "foo", ".json")).save(path)
+    original = path.read_bytes()
+    with pytest.raises(ValueError, match="Cannot append"):
+        FileStream(path).save(f_open={"mode": "a"})
+    assert path.read_bytes() == original
+
+
+def test_append_to_csv_writes_header_once(tmp_file_dir):
+    src = tmp_file_dir / "rows.csv"
+    src.write_text("a,b\n1,2\n")
+    dst = tmp_file_dir / "all_rows.csv"
+    for _ in range(2):
+        FileStream(src).save(dst, f_open={"mode": "a"})
+    assert dst.read_text() == "a,b\n1,2\n1,2\n"
+
+
+@pytest.mark.parametrize("content", ["a\n\nb\n", "a\nb", ""])
+def test_update_plain_keeps_line_breaks(tmp_file_dir, content):
+    path = tmp_file_dir / "lines.txt"
+    path.write_text(content)
+    FileStream(path).save()
+    assert path.read_text() == content
+
+
+def test_save_plain_custom_delimiter(tmp_file_dir):
+    path = tmp_file_dir / "delimiter.txt"
+    path.write_text("a\nb\nc\n")
+    FileStream(path).map(str.strip).save(f_write={"delimiter": " | "})
+    assert path.read_text() == "a | b | c"
+
+
+@pytest.mark.parametrize("explicit_path", [False, True])
+def test_update_unknown_extension_keeps_format(tmp_file_dir, explicit_path):
+    path = tmp_file_dir / "data.foo"
+    path.write_text('{"a": 1}')
+    FileStream(path).concat({"b": 2}).save(str(path) if explicit_path else None)
+    assert path.read_text() == '{"a": 1, "b": 2}'
+
+
+@pytest.mark.parametrize("content", ["", "# note\n"])
+def test_blank_or_comment_only_text_is_not_toml(tmp_file_dir, content):
+    path = tmp_file_dir / "notes.foo"
+    path.write_text(content)
+    FileStream(path).concat(["new"]).save()
+    assert path.read_text() == f"{content}new"
+
+
+def test_update_keeps_forced_format(tmp_file_dir):
+    path = tmp_file_dir / "app.env"
+    path.write_text("a: 1\n")
+    FileStream.process(path, format="yaml").save()
+    assert path.read_text() == "a: 1\n"
+
+
+def test_uppercase_extensions(tmp_file_dir):
+    path = tmp_file_dir / "DATA.JSON"
+    path.write_text('{"a": 1}')
+    FileStream(path).save()
+    assert path.read_text() == '{"a": 1}'
+
+    path = tmp_file_dir / "ROWS.CSV"
+    path.write_text("a,b\n1,2\n")
+    FileStream(path).save()
+    assert FileStream(path).to_list() == [{"a": "1", "b": "2"}]
+
+
+@pytest.mark.parametrize("mode", [0o600, 0o644, 0o755])
+def test_save_keeps_permissions(tmp_file_dir, mode):
+    path = tmp_file_dir / "perm.json"
+    path.write_text('{"a": 1}')
+    path.chmod(mode)
+    FileStream(path).save()
+    assert path.stat().st_mode & 0o777 == mode
+
+
+def test_save_new_file_has_default_permissions(tmp_file_dir):
+    regular = tmp_file_dir / "regular.json"
+    regular.write_text('{"a": 1}')
+    path = tmp_file_dir / "new.json"
+    FileStream(regular).save(path)
+    assert path.stat().st_mode == regular.stat().st_mode
+
+
+def test_save_to_readonly_file_raises(tmp_file_dir, monkeypatch):
+    path = tmp_file_dir / "read_only.json"
+    path.write_text('{"a": 1}')
+    # chmod is not enough when tests run as root
+    monkeypatch.setattr(os, "access", lambda *_: False)
+    with pytest.raises(PermissionError, match="is read-only"):
+        FileStream(path).concat({"b": 2}).save()
+    assert path.read_text() == '{"a": 1}'
+
+
+def test_save_to_special_file_raises(tmp_file_dir):
+    path = tmp_file_dir / "pipe"
+    os.mkfifo(path)
+    with pytest.raises(ValueError, match="is not a regular file"):
+        FileStream(_build_input_path("flat", "foo", ".json")).save(path)
+    assert path.is_fifo()
+
+
+def test_save_follows_symlink(tmp_file_dir):
+    target = tmp_file_dir / "target.json"
+    target.write_text('{"a": 1}')
+    link = tmp_file_dir / "link.json"
+    link.symlink_to(target.name)
+    FileStream(link).concat({"b": 2}).save()
+    assert link.is_symlink()
+    assert target.read_text() == '{"a": 1, "b": 2}'
+
+
+def test_yaml_tuple_round_trip(tmp_file_dir):
+    path = tmp_file_dir / "tuple.yaml"
+    FileStream(_build_input_path("flat", "foo", ".json")).map(lambda x: x.key).save(path, materialize="tuple")
+    assert FileStream(path).to_list() == ["abc", "qwerty"]
+
+
+def test_yaml_unsupported_type_raises(tmp_file_dir):
+    path = tmp_file_dir / "decimal.yaml"
+    path.write_text("a: 1.5\n")
+    with pytest.raises(yaml.YAMLError):
+        FileStream.process(path, f_read={"parse_float": Decimal}).save()
+    assert path.read_text() == "a: 1.5\n"
+
+
+@pytest.mark.parametrize("f_write, expected", [({}, "b: 1\na: 2\n"), ({"sort_keys": True}, "a: 2\nb: 1\n")])
+def test_yaml_key_order(tmp_file_dir, f_write, expected):
+    path = tmp_file_dir / "order.yaml"
+    path.write_text("b: 1\na: 2\n")
+    FileStream(path).save(f_write=f_write)
+    assert path.read_text() == expected
+
+
+@pytest.mark.parametrize("f_open", [{"encoding": "utf-8"}, {"errors": "strict"}, {"newline": ""}])
+def test_text_options_fall_back_to_plain(tmp_file_dir, f_open):
+    path = tmp_file_dir / "notes.foo"
+    path.write_text("some text\n")
+    assert FileStream.process(path, f_open=f_open).to_list() == ["some text\n"]
+
+
+def test_text_options_still_sniff_json(tmp_file_dir):
+    path = tmp_file_dir / "data.foo"
+    path.write_text('{"a": 1}')
+    assert FileStream.process(path, f_open={"encoding": "utf-8"}).to_dict() == {"a": 1}
+
+
+def test_read_xml_text_only_root(tmp_file_dir):
+    path = tmp_file_dir / "text.xml"
+    path.write_text("<a>hey</a>")
+    assert FileStream(path).to_list() == ["hey"]
+
+
+def test_plain_null_handler(tmp_file_dir):
+    path = tmp_file_dir / "nulls.txt"
+    FileStream(_build_input_path("flat", "foo", ".json")).map(lambda x: None).save(
+        path, null_handler=lambda x: "N/A" if x is None else x
+    )
+    assert path.read_text() == "N/A\nN/A"
+
+
+def test_save_toml_from_tuples(tmp_file_dir):
+    src = tmp_file_dir / "nulls.json"
+    src.write_text('{"a": 1, "b": null}')
+    path = tmp_file_dir / "tuples.toml"
+    FileStream(src).map(lambda x: (x.key, x.value)).save(path)
+    assert FileStream(path).to_dict() == {"a": 1, "b": "N/A"}
+
+
+@pytest.mark.parametrize(
+    "null_handler, expected",
+    [
+        (None, {"a": "N/A", "b": {"c": "N/A", "d": [1, "N/A", {"e": "N/A"}]}}),
+        (
+            DictItem.replace_null("x", recursive=True),
+            {"a": "x", "b": {"c": "x", "d": [1, "x", {"e": "x"}]}},
+        ),
+    ],
+)
+def test_save_toml_nested_nulls(tmp_file_dir, null_handler, expected):
+    src = tmp_file_dir / "nested_nulls.json"
+    src.write_text('{"a": null, "b": {"c": null, "d": [1, null, {"e": null}]}}')
+    path = tmp_file_dir / "nested_nulls.toml"
+    FileStream(src).save(path, null_handler=null_handler)
+    assert FileStream(path).to_dict() == expected
+
+
+def test_save_toml_nested_null_left_by_handler_raises(tmp_file_dir):
+    src = tmp_file_dir / "nested_null.json"
+    src.write_text('{"b": {"c": null}}')
+    path = tmp_file_dir / "nested_null.toml"
+    with pytest.raises(TypeError, match="not TOML serializable"):
+        FileStream(src).save(path, null_handler=DictItem.replace_null("x"))
+    assert not path.exists()
+
+
+def test_save_toml_raw_dict(tmp_file_dir):
+    src = tmp_file_dir / "rows.json"
+    src.write_text('[{"a": 1}]')
+    path = tmp_file_dir / "raw.toml"
+    FileStream(src).save(path, materialize="raw")
+    assert FileStream(path).to_dict() == {"a": 1}
+
+
+def test_process_unknown_option_raises():
+    with pytest.raises(TypeError, match=r"Unknown options: \['parse_float'\], use 'f_read'"):
+        FileStream.process(_build_input_path("flat", "foo", ".json"), parse_float=Decimal)
+
+
+def test_save_unknown_option_raises(tmp_file_dir):
+    path = tmp_file_dir / "unknown_option.xml"
+    with pytest.raises(TypeError, match=r"Unknown options: \['xmlroot'\], use 'f_write'"):
+        FileStream(_build_input_path("flat", "foo", ".json")).save(path, xmlroot="my-root")
+    assert not path.exists()
+
+
+def test_options_of_other_formats_are_ignored(tmp_file_dir):
+    path = tmp_file_dir / "other_options.json"
+    src = _build_input_path("flat", "foo", ".json")
+    FileStream.process(src, include_root=True).save(path, xml_root="my-root")
+    assert FileStream(path).to_dict() == FileStream(src).to_dict()
+
+
+def test_save_plain_unknown_f_write_option_raises(tmp_file_dir):
+    path = tmp_file_dir / "unknown_option.txt"
+    with pytest.raises(TypeError, match=r"Unknown options: \['delimeter'\], plain text accepts"):
+        FileStream(_build_input_path("plain", "plain", ".txt")).save(path, f_write={"delimeter": " | "})
+    assert not path.exists()
+
+
 def test_pickle_dict_round_trip(tmp_file_dir):
     src = tmp_file_dir / "dict.pickle"
     data = {"abc": "xyz", "qwerty": 42}
@@ -1204,10 +1514,19 @@ def test_pickle_inplace_null_and_protocol(tmp_file_dir):
     assert FileStream(path).to_dict() == {"a": 1, "b": "N/A"}
 
 
-def test_pickle_malformed_falls_back_to_plain_text(tmp_file_dir):
+def test_pickle_empty_file(tmp_file_dir):
+    src = tmp_file_dir / "empty.pickle"
+    src.write_bytes(b"")
+    with pytest.raises(EOFError):
+        FileStream(src)
+    assert FileStream.process(src, default_to_plain=True).to_list() == []
+
+
+def test_pickle_malformed(tmp_file_dir):
     src = tmp_file_dir / "bad.pickle"
     src.write_bytes(b"not-a-pickle")
-    assert FileStream(src).to_list() == ["not-a-pickle"]
+    with pytest.raises(pickle.UnpicklingError):
+        FileStream(src)
     assert FileStream.process(src, default_to_plain=True).to_list() == ["not-a-pickle"]
 
 
@@ -1235,7 +1554,7 @@ def test_pickle_malformed_falls_back_to_plain_text(tmp_file_dir):
         ),
         (
             lambda: FileStream(_build_input_path("flat", "foo", ".json")),
-            lambda s: {item.key.upper(): item.value for item in s.iterable},
+            lambda s: {item.key.upper(): item.value for item in s},
             {"ABC": "xyz", "QWERTY": 42},
         ),
     ],
